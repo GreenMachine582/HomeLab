@@ -66,9 +66,13 @@
         cache_valid_time: 3600
 
   tasks:
+    # apply: a dynamic include's tags select only the include itself, and the
+    # users role's tasks have no tags of their own, so --tags users ran nothing.
     - name: "Roles | Users"
       ansible.builtin.include_role:
         name: users
+        apply:
+          tags: [base, users]
       tags: [base, users]
 
     # On fresh nodes base_hardening hands over to the homelab key itself,
