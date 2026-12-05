@@ -106,7 +106,7 @@ It prompts once, hidden, for the install user's password, if any targeted node i
 2. **Hostname**: set to the inventory name, and `/etc/hosts` updated to match.
 3. **`users`**: creates `admin` (your key, sudo with password) and `homelab` (Ansible key, passwordless sudo).
 4. **`base_hardening`**: package upgrades, chrony (with `chrony-wait`, so `time-sync.target` means synced) and, on
-   the Pis, `fake-hwclock`, since they have no battery-backed clock. Also unattended upgrades (security only, no
+   the Pis, `fake-hwclock`, since they have no battery-backed clock. Also unattended upgrades (Debian security and Tailscale only, no
    reboots: monthly patching is [K8S_PATCHING.md](./K8S_PATCHING.md)), sysctls, auditd, Discord notifications. It also
    moves sshd to `ssh_port` and switches it to **key-only with no root login** and asserts the effective `sshd -T` matches. The play then
    reconnects as `homelab` with the key.

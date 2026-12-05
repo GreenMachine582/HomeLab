@@ -17,6 +17,12 @@ base_packages:
   - lsb-release
 
 unattended_upgrades_enabled: true
+# Extra Unattended-Upgrade::Origins-Pattern entries, on top of Debian's
+# security origins (50unattended-upgrades). "origin=Tailscale" is the Origin
+# field of pkgs.tailscale.com's Release file (debian and raspbian, every
+# codename), so tailscaled updates daily rather than at the next patch run.
+unattended_upgrades_extra_origins:
+  - "origin=Tailscale"
 
 # ── Time / Locale ─────────────────────────────────────────────────────────────
 timezone: "UTC"

@@ -72,6 +72,23 @@
       APT::Periodic::AutocleanInterval "7";
   tags: [updates]
 
+# Appends to the Origins-Pattern list in 50unattended-upgrades (apt.conf
+# lists add up across files), which keeps Debian's security origins.
+- name: "Base | Extra unattended-upgrades origins"
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/52homelab-unattended
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      // Managed by Ansible (roles/base_hardening): unattended_upgrades_extra_origins
+      Unattended-Upgrade::Origins-Pattern {
+      {% for origin in unattended_upgrades_extra_origins %}
+              {{ origin | to_json }};
+      {% endfor %}
+      };
+  tags: [updates]
+
 # Probe the target port first. If sshd is already listening there, skip the
 # port-change task entirely — safe for Phase 2 re-runs and idempotent bootstraps.
 - name: "Security | Probe target SSH port {{ ssh_port }}"
