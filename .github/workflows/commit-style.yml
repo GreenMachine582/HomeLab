@@ -1,8 +1,9 @@
 name: Commit style
 
-# Conventional Commits on every PR to main: the PR title (GitHub uses it for
-# squash merges) and each non-merge commit in the PR. See CONTRIBUTING.md.
-# Required status check on the main ruleset: commit-style.
+# Conventional Commits on every PR (to dev, to main, or chained on another
+# branch): the PR title and each non-merge commit in the PR. See
+# CONTRIBUTING.md. Required status check on the dev and main rulesets
+# ([checks].required in .repo-kit.toml): commit-style.
 #
 # workflow_dispatch: cloudflared-sums.yml re-runs it on a branch after
 # committing with the workflow token, which starts no workflows itself. It
@@ -10,7 +11,6 @@ name: Commit style
 
 on:
   pull_request:
-    branches: [main]
     types: [opened, edited, synchronize, reopened]
   workflow_dispatch:
 
@@ -24,9 +24,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       # The title comes in through env, never inlined into the script.
       - name: Check the PR title and commit messages

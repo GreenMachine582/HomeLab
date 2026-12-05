@@ -32,7 +32,7 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
 1. **Controller tooling**: `sshpass` (for the first, password-based login), the Ansible collections, kubectl,
    cilium-cli, flux, sops, age and cloudflared:
    ```bash
-   cd ~/homelab && git pull
+   cd ~/homelab && git switch main && git pull   # main: the released code
    ansible-playbook playbooks/controller.yml -K
    ```
 2. **Node IPs**: add these to `inventories/group_vars/all/overrides.yml` (gitignored), and pin them with router DHCP

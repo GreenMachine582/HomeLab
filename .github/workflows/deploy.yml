@@ -18,6 +18,9 @@ concurrency:
   group: main
   cancel-in-progress: true
 
+# It only POSTs to the webhook: no repo access needed.
+permissions: {}
+
 jobs:
   trigger:
     name: Trigger Deploy Endpoint
@@ -31,17 +34,20 @@ jobs:
             exit 1
           fi
 
+      # The ref, sha and actor come in through env, never inlined into the script.
       - name: POST to deploy webhook
+        env:
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
         run: |
+          payload=$(jq -n --arg ref "$REF" --arg sha "$SHA" --arg actor "$ACTOR" \
+            '{ref: $ref, sha: $sha, actor: $actor}')
           HTTP_STATUS=$(curl -s -o /tmp/response.txt -w "%{http_code}" \
             -X POST \
             -H "Content-Type: application/json" \
             -H "X-Deploy-Secret: ${{ secrets.DEPLOY_SECRET }}" \
-            -d '{
-              "ref": "${{ github.ref }}",
-              "sha": "${{ github.sha }}",
-              "actor": "${{ github.actor }}"
-            }' \
+            -d "$payload" \
             "${{ secrets.DEPLOY_ENDPOINT_URL }}")
 
           echo "Response: $(cat /tmp/response.txt)"
