@@ -1,0 +1,157 @@
+---
+# playbooks/tasks/k8s_upgrade_node.yml
+#
+# Upgrades one node to k8s_version, the kubeadm way: kubeadm first and its
+# upgrade step (`upgrade apply` on the control plane, `upgrade node` on a
+# worker), then drain, kubelet and kubectl, restart kubelet, and back into
+# service. Included by k8s_upgrade.yml from serial: 1 plays, only for nodes
+# that aren't at k8s_version yet; kubectl runs on the control plane.
+#
+# Vars:
+#   k8s_upgrade_cp   true on the control plane, false on a worker
+#
+# The packages stay held (decision 27): each install changes the hold only
+# for itself, and the hold is set again right after.
+
+- name: "Upgrade | Kubernetes v{{ k8s_minor }} apt repository"
+  ansible.builtin.include_role:
+    name: kubeadm
+    tasks_from: repo
+
+# A kubelet newer than the API server is outside the version skew policy.
+- name: "Upgrade | Control plane version (workers)"
+  ansible.builtin.command: kubectl version -o json
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+  register: _upgrade_server
+  changed_when: false
+  check_mode: false
+  when: not k8s_upgrade_cp
+
+- name: "Upgrade | Refuse a worker ahead of the control plane"
+  ansible.builtin.assert:
+    that: >-
+      (_upgrade_server.stdout | from_json).serverVersion.gitVersion
+      | regex_replace('^v', '') | regex_replace('[+-].*$', '') == k8s_version
+    fail_msg: >-
+      The control plane isn't at {{ k8s_version }} yet, so {{ inventory_hostname }}'s kubelet can't move.
+      Upgrade {{ groups['k8s_control_plane'][0] }} first (leave it in upgrade_nodes, or drop upgrade_nodes).
+    quiet: true
+  when: not k8s_upgrade_cp and not ansible_check_mode
+
+- name: "Upgrade | {{ inventory_hostname }} to {{ k8s_version }}"
+  block:
+    - name: "Upgrade | Install kubeadm {{ k8s_version }}"
+      ansible.builtin.apt:
+        name: "kubeadm={{ k8s_version }}-*"
+        state: present
+        update_cache: true
+        allow_change_held_packages: true
+
+    - name: "Upgrade | Keep kubeadm held"
+      ansible.builtin.dpkg_selections:
+        name: kubeadm
+        selection: hold
+
+    # Read-only: what kubeadm will change. In --check the old kubeadm is
+    # still installed, so it may not know the target yet.
+    - name: "Upgrade | kubeadm upgrade plan"
+      ansible.builtin.command: kubeadm upgrade plan v{{ k8s_version }}
+      register: _upgrade_plan
+      changed_when: false
+      check_mode: false
+      failed_when: _upgrade_plan.rc != 0 and not ansible_check_mode
+      when: k8s_upgrade_cp
+
+    - name: "Upgrade | Plan"
+      ansible.builtin.debug:
+        msg: "{{ _upgrade_plan.stdout_lines | default([]) + _upgrade_plan.stderr_lines | default([]) }}"
+      when: k8s_upgrade_cp
+
+    # Skipped when the API server is already there: a re-run after a
+    # failure further down picks up at the drain.
+    - name: "Upgrade | kubeadm upgrade apply v{{ k8s_version }}"
+      ansible.builtin.command: kubeadm upgrade apply v{{ k8s_version }} -y
+      changed_when: true
+      when:
+        - k8s_upgrade_cp
+        - hostvars[groups['k8s_control_plane'][0]]._k8s_server_version != k8s_version
+
+    - name: "Upgrade | kubeadm upgrade node"
+      ansible.builtin.command: kubeadm upgrade node
+      changed_when: true
+      when: not k8s_upgrade_cp
+
+    - name: "Upgrade | Drain"
+      ansible.builtin.include_tasks: k8s_node_drain.yml
+
+    - name: "Upgrade | Install kubelet and kubectl {{ k8s_version }}"
+      ansible.builtin.apt:
+        name:
+          - "kubelet={{ k8s_version }}-*"
+          - "kubectl={{ k8s_version }}-*"
+        state: present
+        allow_change_held_packages: true
+
+    - name: "Upgrade | Keep kubelet, kubeadm and kubectl held"
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop: [kubelet, kubeadm, kubectl]
+
+    - name: "Upgrade | Restart kubelet"
+      ansible.builtin.systemd:
+        name: kubelet
+        state: restarted
+        daemon_reload: true
+
+    - name: "Upgrade | Ready, uncordon, Cilium"
+      ansible.builtin.include_tasks: k8s_node_return.yml
+
+    - name: "Upgrade | Version kubelet reports"
+      ansible.builtin.command: >-
+        kubectl get node {{ inventory_hostname }} -o jsonpath={.status.nodeInfo.kubeletVersion}
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+      register: _upgrade_kubelet
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: "Upgrade | Assert kubelet is at {{ k8s_version }}"
+      ansible.builtin.assert:
+        that: _upgrade_kubelet.stdout == 'v' ~ k8s_version
+        fail_msg: "{{ inventory_hostname }}'s kubelet reports {{ _upgrade_kubelet.stdout }}, not v{{ k8s_version }}."
+        quiet: true
+      when: not ansible_check_mode
+
+    - name: "Upgrade | Record the upgrade"
+      ansible.builtin.set_fact:
+        _k8s_upgraded: true
+
+  rescue:
+    # Leave nothing cordoned behind a failed step; the run stops here
+    # (any_errors_fatal) with the other nodes untouched.
+    - name: "Upgrade | Uncordon after a failure"
+      ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+      changed_when: true
+      failed_when: false
+
+    - name: "Upgrade | Keep the Kubernetes packages held"
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop: [kubelet, kubeadm, kubectl]
+      failed_when: false
+
+    - name: "Upgrade | Stop"
+      ansible.builtin.fail:
+        msg: >-
+          Upgrading {{ inventory_hostname }} failed at "{{ ansible_failed_task.name }}":
+          {{ ansible_failed_result.msg | default(ansible_failed_result.stderr | default('see above')) }}.
+          Check the node with cluster_status.yml, then re-run k8s_upgrade.yml: nodes already at
+          {{ k8s_version }} are skipped.

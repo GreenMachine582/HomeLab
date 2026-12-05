@@ -1,0 +1,30 @@
+---
+# playbooks/tasks/k8s_health.yml
+#
+# Pre-flight gate, run on the control plane: every node Ready and every pod
+# Running or Completed (cilium connectivity test leftovers ignored), or stop
+# before touching anything. Shared by patch_nodes.yml and k8s_upgrade.yml.
+#
+# Vars:
+#   k8s_health_allow      true skips the gate (the caller's *_allow_unhealthy)
+#   k8s_health_override   the extra var to name in the failure message
+
+- name: "Health | Nodes and pods"
+  ansible.builtin.shell: |
+    kubectl get nodes --no-headers | awk '$2 != "Ready" {print "node " $1 " is " $2}'
+    kubectl get pods -A --no-headers \
+      | awk '$1 !~ /^cilium-test/ && $4 != "Running" && $4 != "Completed" {print "pod " $1 "/" $2 " is " $4}'
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: _health
+  changed_when: false
+  check_mode: false
+
+- name: "Health | Fail on an unhealthy cluster"
+  ansible.builtin.fail:
+    msg: >-
+      The cluster isn't healthy: {{ _health.stdout_lines | join('; ') }}.
+      Fix it first (cluster_status.yml), or re-run with -e {{ k8s_health_override }}=true.
+  when:
+    - _health.stdout_lines | length > 0
+    - not (k8s_health_allow | default(false) | bool)

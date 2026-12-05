@@ -57,13 +57,13 @@
       ],
     },
     {
-      description: "Held (decision 27): 1.36 is the newest minor in Cilium 1.20's tested matrix. Lift the cap in a PR, then upgrade with cluster.yml",
+      description: "Held (decision 27): 1.36 is the newest minor in Cilium 1.20's tested matrix. Lift the cap in a PR, then upgrade with k8s_upgrade.yml",
       matchDepNames: ["kubernetes/kubernetes"],
       allowedVersions: "<1.37.0",
       dependencyDashboardApproval: true,
       automerge: false,
       prBodyNotes: [
-        "Held. Stay inside Cilium's tested matrix, then upgrade with `cluster.yml`.",
+        "Held. Stay inside Cilium's tested matrix. After merging (and releasing to `main`), roll it out from WSL: `ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml --check`, then without `--check`. A new minor also needs `-e k8s_minor_upgrade=true`. `cluster.yml` refuses to move a running node's packages. See docs/K8S_PATCHING.md.",
       ],
     },
     {
