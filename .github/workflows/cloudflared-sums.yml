@@ -6,19 +6,17 @@ name: cloudflared sums
 # digests for cloudflared_version on every PR. Required status check on the
 # dev and main rulesets ([checks].required in .repo-kit.toml): cloudflared-sums.
 #
-# On a Renovate branch it fixes them instead: it commits the sums through the
-# GraphQL API (signed by GitHub; dev and main require signatures), then re-runs
-# this and commit-style on the new commit, since commits made with the
-# workflow token start no workflows themselves.
+# It only checks. On a mismatch it fails and prints the right sums; on a
+# Renovate branch, cloudflared-sums-commit.yml (workflow_run of this one, run
+# as gth-pr-bot) then commits them, and that commit runs every check again.
+# The workflow name is what cloudflared-sums-commit.yml listens for.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
 
 jobs:
   cloudflared-sums:
@@ -28,16 +26,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Check cloudflared_sha256
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          BRANCH: ${{ github.head_ref }}
         run: |
           set -euo pipefail
           f=inventories/group_vars/k8s.yml
@@ -57,24 +52,8 @@ jobs:
             exit 0
           fi
 
-          if [[ $EVENT != pull_request || $BRANCH != renovate/* || $SAME_REPO != true ]]; then
-            echo "::error::cloudflared_sha256 doesn't match cloudflared $v. Set amd64: $amd64, arm64: $arm64"
-            exit 1
+          echo "::error::cloudflared_sha256 doesn't match cloudflared $v. Set amd64: $amd64, arm64: $arm64"
+          if [[ $BRANCH == renovate/* ]]; then
+            echo "::notice::cloudflared-sums-commit.yml commits these sums to $BRANCH as gth-pr-bot; the checks run again on that commit."
           fi
-
-          jq -n \
-            --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$HEAD" \
-            --arg msg "build(deps): cloudflared checksums for $v" \
-            --arg path "$f" --arg contents "$(base64 -w0 "$f")" \
-            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
-              variables: {input: {
-                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
-                expectedHeadOid: $head,
-                message: {headline: $msg},
-                fileChanges: {additions: [{path: $path, contents: $contents}]}}}}' \
-            | gh api graphql --input -
-
-          gh workflow run cloudflared-sums.yml --ref "$BRANCH"
-          gh workflow run commit-style.yml --ref "$BRANCH"
-          echo "::error::Committed the cloudflared $v checksums to $BRANCH; the checks re-run on that commit."
           exit 1

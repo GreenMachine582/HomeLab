@@ -1,0 +1,102 @@
+name: cloudflared sums commit
+
+# Renovate bumps cloudflared_version but can't fill in cloudflared_sha256
+# (cloudflared publishes no checksums file). When the cloudflared-sums check
+# fails on a Renovate branch, this commits the sums from GitHub's asset digests
+# to that branch, as gth-pr-bot.
+#
+# Why here and as an App: a commit made with the workflow token starts no
+# workflows, and the re-runs it needed were held at action_required by the
+# repo's Actions approval policy, so the required checks never passed (#56). A
+# commit made with an App token starts the PR's checks like any push.
+#
+# Why workflow_run: it always runs the default branch's copy of this file, and
+# the gth-pr-bot environment (the key) only lets the default branch in, so a
+# PR can't change what runs with the key. Nothing from the PR is checked out or
+# run: the file is read through the API, and only two sha256 lines change.
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- runs the default branch copy; PR files are read as data, never run
+    workflows: [cloudflared sums]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: cloudflared-sums-commit-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    name: commit the sums
+    # A failed check, on a Renovate branch of this repo (never a fork), once
+    # `rk configure` has enrolled the repo for gth-pr-bot.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.event == 'pull_request'
+      && startsWith(github.event.workflow_run.head_branch, 'renovate/')
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && vars.GTH_PR_BOT_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    environment: gth-pr-bot
+    permissions: {}
+
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GTH_PR_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.GTH_PR_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      # Branch and SHA come in through env, never inlined into the script.
+      - name: Commit cloudflared_sha256
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          f=inventories/group_vars/k8s.yml
+          [[ $HEAD =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected head SHA: $HEAD"; exit 1; }
+
+          # The branch moved since the check ran: the newer commit has its own check run.
+          live=$(gh api "repos/$GITHUB_REPOSITORY/branches/$(jq -rn --arg b "$BRANCH" '$b|@uri')" --jq .commit.sha)
+          if [[ $live != "$HEAD" ]]; then
+            echo "::notice::$BRANCH is at $live now, not $HEAD; the check on that commit decides."
+            exit 0
+          fi
+
+          gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=$HEAD" --jq .content | base64 -d > k8s.yml
+          v=$(sed -n 's/^cloudflared_version: "\(.*\)"$/\1/p' k8s.yml)
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected cloudflared_version: $v"; exit 1; }
+          digest() {
+            gh api "repos/cloudflare/cloudflared/releases/tags/$v" \
+              --jq ".assets[] | select(.name == \"cloudflared-linux-$1\") | .digest | sub(\"^sha256:\"; \"\")"
+          }
+          amd64=$(digest amd64)
+          arm64=$(digest arm64)
+          [[ $amd64 =~ ^[0-9a-f]{64}$ && $arm64 =~ ^[0-9a-f]{64}$ ]] \
+            || { echo "::error::No sha256 asset digests for cloudflared $v"; exit 1; }
+
+          cp k8s.yml k8s.yml.orig
+          sed -i -E "/^cloudflared_sha256:/,/^  arm64:/{s/^(  amd64: ).*/\1$amd64/;s/^(  arm64: ).*/\1$arm64/}" k8s.yml
+          if cmp -s k8s.yml k8s.yml.orig; then
+            echo "::notice::cloudflared $v sums already match on $BRANCH: the check failed for another reason."
+            exit 0
+          fi
+          diff -u k8s.yml.orig k8s.yml || true
+
+          # Signed by GitHub (dev and main require signatures). expectedHeadOid
+          # refuses the commit if the branch moved after the check above.
+          jq -n \
+            --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$HEAD" \
+            --arg msg "build(deps): cloudflared checksums for $v" \
+            --arg path "$f" --arg contents "$(base64 -w0 k8s.yml)" \
+            '{query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $head,
+                message: {headline: $msg},
+                fileChanges: {additions: [{path: $path, contents: $contents}]}}}}' \
+            | gh api graphql --input - --jq '"Committed " + .data.createCommitOnBranch.commit.oid'
