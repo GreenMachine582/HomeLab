@@ -3,5 +3,6 @@
 # Lowest-precedence defaults — override via group_vars or host_vars.
 
 # List of system users to create. Real definitions live in group_vars/all/main.yml.
-# Each entry: name, groups, shell, ssh_key, sudo_passwordless, sudo_commands (optional).
+# Each entry: name, groups, shell, ssh_key, sudo_passwordless, sudo_commands (optional),
+# password (optional, plaintext from the vault; only set where the account has none).
 homelab_users: []

@@ -20,6 +20,26 @@
   loop_control:
     label: "{{ item.name }}"
 
+# Only fills in a missing password: useradd leaves new accounts locked ('!'),
+# so a user Ansible created (e.g. admin on a node bootstrapped as root) could
+# never sudo. A password set by hand or in RPi Imager is never overwritten.
+- name: "Users | Read shadow entries"
+  ansible.builtin.getent:
+    database: shadow
+    fail_key: false
+
+- name: "Users | Set initial password where none is set"
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    password: "{{ item.password | password_hash('sha512') }}"
+  loop: "{{ homelab_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+  when:
+    - item.password | default('') | length > 0
+    - (ansible_facts.getent_shadow[item.name] | default(['']))[0] is match('^([!*].*)?$')
+
 - name: "Users | Set authorized SSH keys"
   ansible.posix.authorized_key:
     user: "{{ item.name }}"

@@ -16,6 +16,9 @@ homelab_users:
     shell: /bin/bash
     ssh_key: "{{ vault_admin_ssh_pubkey }}"
     sudo_passwordless: false
+    # sudo password. Only applied where admin has none yet (a node
+    # bootstrapped as root); one set at install or by hand is kept.
+    password: "{{ vault_admin_become_password }}"
 
   - name: homelab
     groups: ""
