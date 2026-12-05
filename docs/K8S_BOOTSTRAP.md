@@ -45,6 +45,8 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
 3. **Vault values used**, in `inventories/group_vars/all/vault.yml`:
    - `vault_admin_ssh_pubkey`: contents of `.ssh/homelab-edge.pub` (your interactive admin key)
    - `vault_homelab_ssh_pubkey`: contents of `.ssh/homelab.pub` (the Ansible key)
+   - `vault_admin_become_password`: `admin`'s sudo password. Set only where `admin` has no password yet, such as a
+     node bootstrapped as root; a password set at install or by hand is kept.
    - `vault_tailscale_oauth_client_id` / `_secret`: OAuth client with Auth Keys (write) and Devices (read), tag
      `tag:homelab`
    - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications

@@ -60,6 +60,8 @@
 # ── Bootstrap credentials ─────────────────────────────────────────────────────
 # admin sudo password — set in RPi Imager (BOOTSTRAP.md § 0.3)
 # Wired via bootstrap.ini: ansible_become_password={{ vault_admin_become_password }}
+# k8s nodes: roles/users sets it as admin's password where admin has none
+# (group_vars/k8s.yml), e.g. a node bootstrapped as root.
 vault_admin_become_password: "changeme"
 
 # ── SSH public keys ───────────────────────────────────────────────────────────
