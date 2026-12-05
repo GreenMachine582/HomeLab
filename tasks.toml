@@ -1,0 +1,112 @@
+# This repo's open work. rk reads it; `rk tasks render` writes the open tasks into TODO.md.
+# `rk install` seeded this file once and never touches it again: it is yours from here on.
+#
+# Lifecycle (docs/tasks.md#lifecycle in repo-kit:
+# https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md#lifecycle):
+#   1. Add: the lead adds a task, in its phase, with its acceptance lines.
+#   2. Work: a worker starts it with `rk wt start --task <id>` and ships one PR. Workers never edit this file.
+#   3. Mark: once the PR merges, the lead sets `status = "done"` and runs `rk tasks render`.
+#   4. Prune: after a release, the lead removes the done tasks it shipped, and any phase left empty.
+#
+# Check it with `rk tasks check`. Every key: https://github.com/GreenMachine582/repo-kit/blob/main/docs/tasks.md
+#
+# The staged roadmap (hardware, svc, data tier) stays as prose in TODO.md, below the generated block.
+
+schema = 1
+
+[phases.repo-kit]
+title = "repo-kit adoption and update flow"
+order = 1
+summary = """
+HomeLab moves to repo-kit's `dev-main` flow: feature PRs into `dev`, releases into `main`. Then the update path
+for the cluster gets the pieces it lacks: Renovate's cloudflared checksum commit that CI accepts, a real
+`kubeadm upgrade` for Kubernetes patch releases, and earlier notice of pending OS updates.
+"""
+done_when = "Renovate PRs into dev pass their checks without help, and a Kubernetes patch release rolls out with k8s_upgrade.yml"
+
+[[tasks]]
+id = "enrol-github-apps"
+title = "Install the Apps, run rk configure and rk github apply"
+type = "chore"
+phase = "repo-kit"
+owner = "you"
+priority = 1
+summary = """
+Install `gth-pr-bot` and `gth-release-bot` on HomeLab (Settings, Applications, Configure, Only select
+repositories). Then, in a checkout of `dev`: `rk configure`, `rk github diff`, `rk github apply` (sets `dev` as
+the default branch and creates the `repo-kit: dev`, `main` and `tags` rulesets). Then delete the old
+`main: commit-style` ruleset and the classic branch protection on `main`, which `repo-kit: main` replaces.
+Finally run the update-prs caller from the Actions tab on `dev` with dry-run ticked.
+"""
+
+[[tasks]]
+id = "cloudflared-sums-app-token"
+title = "Commit cloudflared checksums with gth-pr-bot on workflow_run"
+type = "fix"
+phase = "repo-kit"
+owner = "lead"
+priority = 1
+size = "m"
+paths = [".github/workflows/cloudflared-sums.yml"]
+summary = """
+The checksum commit made with the workflow token left the PR's `pull_request` runs at `action_required` under
+the `first_time_contributors` approval policy, so the required checks never counted (#56). The `pull_request`
+job only verifies; a `workflow_run` workflow, run from the default branch with the `gth-pr-bot` environment,
+recomputes the digests and commits them with `createCommitOnBranch`.
+"""
+acceptance = [
+  "cloudflared-sums.yml only verifies, with read-only permissions and no workflow dispatch",
+  "A workflow_run workflow commits the sums to a renovate/* branch with a gth-pr-bot App token",
+  "The commit is signed by GitHub and guarded by expectedHeadOid",
+]
+
+[[tasks]]
+id = "k8s-patch-upgrade"
+title = "k8s_upgrade.yml: kubeadm upgrade, control plane first, node by node"
+type = "feat"
+phase = "repo-kit"
+owner = "lead"
+priority = 2
+size = "l"
+paths = ["playbooks/patch_nodes.yml", "roles/kubeadm/tasks/packages.yml", "docs/K8S_PATCHING.md"]
+summary = """
+Nothing runs `kubeadm upgrade`: bumping `k8s_version` only apt-installs the packages. Add a playbook that
+upgrades the control plane, then each worker, reusing patch_nodes.yml's drain and wait logic, and make
+cluster.yml refuse to move kubelet ahead of the control plane.
+"""
+acceptance = [
+  "k8s_upgrade.yml refuses a downgrade, and a minor jump without -e k8s_minor_upgrade=true",
+  "Nodes already at k8s_version are skipped",
+  "cluster.yml refuses, pointing at k8s_upgrade.yml, when installed kubeadm is behind k8s_version",
+  "K8S_PATCHING.md, K8S_CLUSTER.md and Renovate's kubernetes notes describe the new path",
+]
+
+[[tasks]]
+id = "merge-k8s-1367"
+title = "Merge #57 (Kubernetes 1.36.7), then run k8s_upgrade.yml"
+type = "chore"
+phase = "repo-kit"
+owner = "you"
+priority = 2
+depends_on = ["k8s-patch-upgrade"]
+summary = """
+After `k8s-patch-upgrade` merges: merge #57, `git pull` in WSL, run
+`ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml --check`, then the real run.
+"""
+
+[[tasks]]
+id = "earlier-update-detection"
+title = "Earlier update notice: k8s patch PRs, Tailscale origin, security pending"
+type = "feat"
+phase = "repo-kit"
+owner = "lead"
+priority = 3
+size = "m"
+depends_on = ["k8s-patch-upgrade"]
+paths = [".github/renovate.json5", "roles/base_hardening", "playbooks/patch_nodes.yml", "docs/K8S_PATCHING.md"]
+acceptance = [
+  "Kubernetes patch updates open PRs without dashboard approval; minors stay capped and approval-gated",
+  "unattended-upgrades also takes Tailscale's apt origin (unattended_upgrades_extra_origins)",
+  "patch_nodes.yml's report shows security pending: N per node",
+  "K8S_PATCHING.md's What patches what table covers Tailscale, Pi archive packages and k8s patches",
+]

@@ -11,11 +11,13 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", ":dependencyDashboard"],
   timezone: "Australia/Sydney",
+  // PRs go to dev, like every other PR (CONTRIBUTING.md); main only takes releases.
+  baseBranchPatterns: ["dev"],
   // build(deps): ..., which passes commit-style.
   semanticCommits: "enabled",
   semanticCommitType: "build",
   semanticCommitScope: "deps",
-  // Commits through the GitHub API, signed by GitHub: main requires signatures.
+  // Commits through the GitHub API, signed by GitHub: dev and main require signatures.
   platformCommit: "enabled",
   minimumReleaseAge: "3 days",
   enabledManagers: ["custom.regex", "github-actions"],

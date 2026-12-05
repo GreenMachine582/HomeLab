@@ -34,7 +34,7 @@ Saturday of the month, 09:00 Sydney time (homelab-cluster
 ## ▶️ Run
 
 ```bash
-cd ~/homelab && git pull
+cd ~/homelab && git switch main && git pull   # main: the released code
 
 # 1. What's pending on each node. Changes nothing.
 ansible-playbook -i inventories/k8s.yml playbooks/patch_nodes.yml --tags report
