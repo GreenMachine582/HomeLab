@@ -216,6 +216,11 @@ Re-running it is also the recovery step when Flux is broken or was deleted.
 `gotk-components.yaml` with that release's `install.yaml`. Flux applies its own upgrade once that PR is merged. Then
 re-run `controller.yml --tags flux` for the CLI.
 
+**Upgrading Kubernetes:** not with `cluster.yml`. Bump `k8s_version` in `group_vars/k8s.yml` (a Renovate PR; a new
+minor also lifts Renovate's cap), then run `k8s_upgrade.yml`: `kubeadm upgrade apply` on laptop-01, then
+`kubeadm upgrade node` on each worker, with a drain around each kubelet ([K8S_PATCHING.md](./K8S_PATCHING.md#️-kubernetes-upgrades)).
+On a running cluster `cluster.yml` refuses a `k8s_version` that differs from what the nodes have installed.
+
 **cloudflared CLI:** used only for the locally managed tunnel (homelab-cluster `docs/CLOUDFLARE.md`, "Cloudflare
 setup"). Its version and the per-architecture SHA-256 from the release notes are pinned in `group_vars/k8s.yml`.
 Keep the version the same as the cloudflared image in homelab-cluster. Install or upgrade with

@@ -4,10 +4,13 @@ Runbook for `playbooks/patch_nodes.yml`: OS updates on laptop-01 and the Pis, on
 reboot only where needed. Run it **monthly** (first Saturday) and **straight away** when a security advisory lands for
 Debian, Raspberry Pi OS, OpenSSH, the kernel or another package on the nodes.
 
+Kubernetes itself moves with `playbooks/k8s_upgrade.yml` instead ([⬆️ Kubernetes upgrades](#️-kubernetes-upgrades)).
+
 Everything runs from **WSL on the main PC**, in the `~/homelab` clone, like [K8S_BOOTSTRAP.md](./K8S_BOOTSTRAP.md).
 
 **Quick links:** [🔄 What patches what](#-what-patches-what) · [▶️ Run](#️-run) · [⚙️ What it does](#️-what-it-does) ·
-[⏱️ What to expect](#️-what-to-expect) · [✅ Verify](#-verify) · [🩺 Troubleshooting](#-troubleshooting)
+[⏱️ What to expect](#️-what-to-expect) · [✅ Verify](#-verify) · [⬆️ Kubernetes upgrades](#️-kubernetes-upgrades) ·
+[🩺 Troubleshooting](#-troubleshooting)
 
 ---
 
@@ -18,13 +21,14 @@ Everything runs from **WSL on the main PC**, in the `~/homelab` clone, like [K8S
 | Debian security updates | `unattended-upgrades`, daily, set by `base_hardening` | Never |
 | Everything else, Raspberry Pi OS kernel and firmware included | `patch_nodes.yml`, monthly or on an advisory | When needed |
 | containerd.io | Held (decision 27). `patch_nodes.yml -e patch_held=true` moves it to the newest patch release of `containerd_version` (`group_vars/k8s.yml`), never to a new minor | Yes |
-| kubelet, kubeadm, kubectl | Held (decision 27). Never moved by patching | n/a |
+| kubelet, kubeadm, kubectl | Held (decision 27). Never moved by patching: `k8s_upgrade.yml` moves them to `k8s_version`, control plane first | No (drained, kubelet restarts) |
 | Cluster images and charts, controller tools (sops, cilium-cli, flux, cloudflared) | Renovate PRs in homelab-cluster and HomeLab. Minor and patch automerge after 3 days, weekdays 09:00–17:00; majors, 0.x and flux wait for review | Never (pods roll) |
-| Held versions: Kubernetes, containerd minor, Cilium | Tracked by Renovate, but a PR opens only when you tick it on the Dependency Dashboard issue | Via `cluster.yml` |
+| Held versions: Kubernetes, containerd minor, Cilium | Tracked by Renovate, but a PR opens only when you tick it on the Dependency Dashboard issue | Kubernetes via `k8s_upgrade.yml`; containerd and Cilium via `cluster.yml` |
 
-Kubernetes upgrades are a separate, deliberate PR (`cluster.yml` with a new `k8s_version`), not part of patching:
-kubeadm has to upgrade the control plane before any kubelet moves, which apt can't order. The same goes for a new
-containerd minor (bump `containerd_version`).
+Kubernetes upgrades are a separate, deliberate PR (a new `k8s_version`), not part of patching: kubeadm has to upgrade
+the control plane before any kubelet moves, which apt can't order. `k8s_upgrade.yml` does that
+([below](#️-kubernetes-upgrades)), and `cluster.yml` refuses to move a running node's packages. A new containerd minor
+(bump `containerd_version`) is a `cluster.yml` run.
 
 No cron runs this. A reboot of the only control plane or of the data node should have someone watching, so it's a
 monthly manual run with a reminder: a CronJob posts the commands to Discord `#homelab-deploys` on the first
@@ -96,6 +100,46 @@ A full run with every node rebooting takes about 20–30 minutes.
 - `cluster_status.yml`: all nodes Ready, Cilium healthy, the Gateway check passes.
 - `flux get kustomizations -A` all Ready; the playground, Postgres and Authentik pods Running.
 
+## ⬆️ Kubernetes upgrades
+
+`playbooks/k8s_upgrade.yml` moves the cluster to `k8s_version` (`group_vars/k8s.yml`) the kubeadm way. Run it after the
+PR that bumps `k8s_version` (a Renovate PR) is merged and released to `main`:
+
+```bash
+cd ~/homelab && git switch main && git pull   # main: the released code
+
+# 1. Dry run: versions per node, what would change. kubeadm upgrade apply/node and the drains don't run.
+ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml --check
+
+# 2. Upgrade.
+ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml
+
+# 3. kubectl on WSL, then the health report.
+ansible-playbook playbooks/controller.yml -K --tags client
+ansible-playbook -i inventories/k8s.yml playbooks/cluster_status.yml
+```
+
+1. **Probe** and **versions**: each node's installed kubeadm/kubelet/kubectl, what its kubelet reports, and the API
+   server's version. A node with all of them at `k8s_version` is skipped, so a re-run carries on where a failed one
+   stopped.
+2. **Pre-flight**: refuses a downgrade, a jump of more than one minor, and a new minor unless
+   `-e k8s_minor_upgrade=true`. Then the same health gate as patching.
+3. **Control plane** (laptop-01): unhold and install `kubeadm`, `kubeadm upgrade plan`, `kubeadm upgrade apply
+   v<k8s_version> -y` (its static pods restart: the API is gone for a minute or two), drain, install `kubelet` and
+   `kubectl`, daemon-reload and restart kubelet, wait Ready, uncordon, wait for Cilium. The packages are held again.
+4. **Workers**, one at a time (rpi-01, rpi-02, then rpi-03): `kubeadm`, `kubeadm upgrade node`, drain, `kubelet`
+   and `kubectl`, restart kubelet, wait Ready, uncordon, wait for Cilium. A worker refuses to move until the control
+   plane is at `k8s_version`.
+
+No node reboots. A failure uncordons the node, keeps the packages held, and stops the run.
+
+| Extra var | Effect |
+| --- | --- |
+| `k8s_minor_upgrade=true` | Allow a new minor (one at a time). Lifting Renovate's cap is its own PR first |
+| `upgrade_nodes=laptop-01` | Upgrade only these nodes. Use this, not `--limit`. Workers still wait for the control plane |
+| `upgrade_allow_unhealthy=true` | Skip the pre-flight health gate |
+| `patch_drain_timeout=600s` | Longer drain timeout (default `300s`) |
+
 ## 🩺 Troubleshooting
 
 - **Pre-flight fails**: fix what it names first (`cluster_status.yml`). In a security rush where the unhealthy pod is
@@ -113,6 +157,10 @@ A full run with every node rebooting takes about 20–30 minutes.
   `-e patch_nodes=<node>`.
 - **Node doesn't come back** (900 s): check it over Tailscale or break-glass (`K8S_SITE.md`). A Pi that fails to boot a
   new kernel needs hands at the site. The node stays drained, so its pods have moved (except rpi-03's).
+- **`cluster.yml` says a node runs an older Kubernetes than `k8s_version`**: that's the guard in
+  `roles/kubeadm/tasks/packages.yml`. Run `k8s_upgrade.yml` first, then `cluster.yml` again.
+- **`k8s_upgrade.yml` failed on a node**: the node was uncordoned. `kubeadm upgrade apply` and `upgrade node` are
+  safe to repeat; fix what the error names and re-run. Nodes already done are skipped.
 - **Something broke after an upgrade**: `grep " upgrade " /var/log/dpkg.log` on the node lists what changed;
   `apt install <pkg>=<old version>` rolls one package back if the old version is still in the archive or
   `/var/cache/apt/archives`.

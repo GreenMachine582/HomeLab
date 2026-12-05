@@ -16,7 +16,8 @@
 # for a few minutes). A failure stops the run with the remaining nodes
 # untouched. kubelet, kubeadm, kubectl and containerd.io are held (decision
 # 27). Only -e patch_held=true moves containerd.io, and only within its
-# pinned minor (containerd_version); Kubernetes versions never change here.
+# pinned minor (containerd_version); Kubernetes versions never change here
+# (k8s_upgrade.yml does that).
 #
 # --tags report lists pending upgrades on every node and changes nothing.
 #
@@ -72,7 +73,7 @@
         apt list --upgradable 2>/dev/null | grep / | cut -d' ' -f1,2 | sed 's/^/  /'
         echo "held: $(apt-mark showhold | tr '\n' ' ')"
         pending_held=$(apt list --upgradable 2>/dev/null | grep / | cut -d/ -f1 | grep -xF "$(apt-mark showhold)" | tr '\n' ' ')
-        [ -n "$pending_held" ] && echo "held with updates: ${pending_held}(containerd.io: -e patch_held=true; kube*: cluster.yml k8s_version)"
+        [ -n "$pending_held" ] && echo "held with updates: ${pending_held}(containerd.io: -e patch_held=true; kube*: k8s_upgrade.yml)"
         echo "kernel: $(uname -r), up since $(uptime -s)"
       register: _pending
       changed_when: false
@@ -86,28 +87,12 @@
   become: true
   gather_facts: false
 
-  environment:
-    KUBECONFIG: /etc/kubernetes/admin.conf
-
   tasks:
-    # Not Ready nodes, and pods that are neither Running nor Completed
-    # (cilium connectivity test leftovers ignored).
-    - name: "Patch | Nodes and pods"
-      ansible.builtin.shell: |
-        kubectl get nodes --no-headers | awk '$2 != "Ready" {print "node " $1 " is " $2}'
-        kubectl get pods -A --no-headers \
-          | awk '$1 !~ /^cilium-test/ && $4 != "Running" && $4 != "Completed" {print "pod " $1 "/" $2 " is " $4}'
-      register: _health
-      changed_when: false
-
-    - name: "Patch | Fail on an unhealthy cluster"
-      ansible.builtin.fail:
-        msg: >-
-          The cluster isn't healthy before patching: {{ _health.stdout_lines | join('; ') }}.
-          Fix it first (cluster_status.yml), or re-run with -e patch_allow_unhealthy=true.
-      when:
-        - _health.stdout_lines | length > 0
-        - not (patch_allow_unhealthy | default(false) | bool)
+    - name: "Patch | Every node Ready, every pod Running or Completed"
+      ansible.builtin.include_tasks: tasks/k8s_health.yml
+      vars:
+        k8s_health_allow: "{{ patch_allow_unhealthy | default(false) }}"
+        k8s_health_override: patch_allow_unhealthy
 
 - name: "Patch | Workers"
   hosts: k8s_workers:!k8s_data
