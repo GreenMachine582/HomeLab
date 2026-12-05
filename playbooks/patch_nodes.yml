@@ -20,6 +20,8 @@
 # (k8s_upgrade.yml does that).
 #
 # --tags report lists pending upgrades on every node and changes nothing.
+# Its "security pending: N" counts upgrades from a *-security suite, which
+# unattended-upgrades installs daily: anything but 0 means it's lagging.
 #
 # Extra vars:
 #   patch_force_reboot=true    reboot every node even if nothing asks for it
@@ -74,6 +76,7 @@
         echo "held: $(apt-mark showhold | tr '\n' ' ')"
         pending_held=$(apt list --upgradable 2>/dev/null | grep / | cut -d/ -f1 | grep -xF "$(apt-mark showhold)" | tr '\n' ' ')
         [ -n "$pending_held" ] && echo "held with updates: ${pending_held}(containerd.io: -e patch_held=true; kube*: k8s_upgrade.yml)"
+        echo "security pending: $(apt list --upgradable 2>/dev/null | grep -cE '^[^ ]+/[^ ]*-security')"
         echo "kernel: $(uname -r), up since $(uptime -s)"
       register: _pending
       changed_when: false

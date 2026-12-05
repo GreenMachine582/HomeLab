@@ -18,12 +18,14 @@ Everything runs from **WSL on the main PC**, in the `~/homelab` clone, like [K8S
 
 | What | How | Reboots |
 | --- | --- | --- |
-| Debian security updates | `unattended-upgrades`, daily, set by `base_hardening` | Never |
-| Everything else, Raspberry Pi OS kernel and firmware included | `patch_nodes.yml`, monthly or on an advisory | When needed |
+| Debian security updates | `unattended-upgrades`, daily, set by `base_hardening`. `patch_nodes.yml --tags report` shows `security pending: N` per node: anything but 0 means it's lagging | Never |
+| Tailscale (`tailscale`) | `unattended-upgrades`, daily: `origin=Tailscale` from `unattended_upgrades_extra_origins` (`base_hardening`, `/etc/apt/apt.conf.d/52homelab-unattended`) | Never (tailscaled restarts) |
+| Raspberry Pi archive packages: kernel, the `+rpt` libc, firmware, bootloader | Only `patch_nodes.yml`, monthly or on an advisory: unattended-upgrades doesn't take that archive, so a Pi kernel or libc fix waits for a run | When needed |
+| Everything else from Debian (point releases, non-security updates) | `patch_nodes.yml`, monthly or on an advisory | When needed |
 | containerd.io | Held (decision 27). `patch_nodes.yml -e patch_held=true` moves it to the newest patch release of `containerd_version` (`group_vars/k8s.yml`), never to a new minor | Yes |
-| kubelet, kubeadm, kubectl | Held (decision 27). Never moved by patching: `k8s_upgrade.yml` moves them to `k8s_version`, control plane first | No (drained, kubelet restarts) |
+| kubelet, kubeadm, kubectl | Held (decision 27). Never moved by patching. A patch release arrives as a Renovate PR straight away (no dashboard approval, no automerge); after merging, `k8s_upgrade.yml` moves the nodes to `k8s_version`, control plane first | No (drained, kubelet restarts) |
 | Cluster images and charts, controller tools (sops, cilium-cli, flux, cloudflared) | Renovate PRs in homelab-cluster and HomeLab. Minor and patch automerge after 3 days, weekdays 09:00–17:00; majors, 0.x and flux wait for review | Never (pods roll) |
-| Held versions: Kubernetes, containerd minor, Cilium | Tracked by Renovate, but a PR opens only when you tick it on the Dependency Dashboard issue | Kubernetes via `k8s_upgrade.yml`; containerd and Cilium via `cluster.yml` |
+| Held versions: Kubernetes minor, containerd minor, Cilium | Tracked by Renovate, but a PR opens only when you tick it on the Dependency Dashboard issue, and only inside the cap | Kubernetes via `k8s_upgrade.yml -e k8s_minor_upgrade=true`; containerd and Cilium via `cluster.yml` |
 
 Kubernetes upgrades are a separate, deliberate PR (a new `k8s_version`), not part of patching: kubeadm has to upgrade
 the control plane before any kubelet moves, which apt can't order. `k8s_upgrade.yml` does that
@@ -50,7 +52,8 @@ ansible-playbook -i inventories/k8s.yml playbooks/patch_nodes.yml
 ansible-playbook -i inventories/k8s.yml playbooks/cluster_status.yml
 ```
 
-`--tags report` lists upgradable and held packages, kernel and uptime per node, then stops. A `held with updates:` line
+`--tags report` lists upgradable and held packages, `security pending: N` (upgrades from a `*-security` suite, which
+unattended-upgrades should already have installed), kernel and uptime per node, then stops. A `held with updates:` line
 means a held package has a newer version: for containerd.io, add `-e patch_held=true` to step 2.
 
 | Extra var | Effect |
