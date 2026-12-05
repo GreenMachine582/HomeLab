@@ -19,6 +19,10 @@
   semanticCommitScope: "deps",
   // Commits through the GitHub API, signed by GitHub: dev and main require signatures.
   platformCommit: "enabled",
+  // gth-pr-bot's commits (the cloudflared checksums, update-prs' base merges)
+  // don't count as someone else editing the branch, so Renovate keeps
+  // rebasing and updating its PR instead of marking it "PR Edited (Blocked)".
+  gitIgnoredAuthors: ["355244076+gth-pr-bot[bot]@users.noreply.github.com"],
   minimumReleaseAge: "3 days",
   enabledManagers: ["custom.regex", "github-actions"],
   customManagers: [
@@ -50,10 +54,10 @@
       ],
     },
     {
-      description: "cloudflared_sha256 has no checksums file: cloudflared-sums.yml commits it from the asset digests, and is a required check",
+      description: "cloudflared_sha256 has no checksums file: cloudflared-sums (a required check) fails on it, then cloudflared-sums-commit.yml commits it from the asset digests as gth-pr-bot",
       matchDepNames: ["cloudflare/cloudflared"],
       prBodyNotes: [
-        "`cloudflared-sums` adds the checksum commit to this PR; it merges after that. Keep the version the same as homelab-cluster's cloudflared image.",
+        "`cloudflared-sums` fails first; `cloudflared sums commit` then adds the checksum commit to this PR (as gth-pr-bot), and the checks run again on it. Automerge waits for that. Keep the version the same as homelab-cluster's cloudflared image.",
       ],
     },
     {
