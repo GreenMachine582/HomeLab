@@ -1,0 +1,231 @@
+---
+# playbooks/k8s_upgrade.yml
+#
+# Upgrades the cluster to k8s_version (group_vars/k8s.yml) with kubeadm:
+# the control plane first (kubeadm upgrade apply), then each worker, one at a
+# time (kubeadm upgrade node). Each node is drained before its kubelet moves
+# and comes back Ready, uncordoned, with its Cilium agent Ready. Run from WSL
+# after the PR that bumps k8s_version (a Renovate PR) is merged and released.
+# See docs/K8S_PATCHING.md.
+#
+#   ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml --check
+#   ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml
+#   ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml -e upgrade_nodes=laptop-01
+#
+# Order: laptop-01 (control plane: the API is gone for a minute or two
+# while its static pods restart), then the plain workers, then the data node
+# (rpi-03: Postgres and Authentik stop while it drains). A failure stops the
+# run with the remaining nodes untouched. Nodes already at k8s_version are
+# skipped, so a re-run carries on where a failed one stopped.
+#
+# Refuses a downgrade, and a new minor unless -e k8s_minor_upgrade=true
+# (one minor at a time: a minor is a deliberate, approval-gated PR that
+# lifts Renovate's cap, decision 27). Patch releases need nothing extra.
+#
+# Extra vars:
+#   k8s_minor_upgrade=true       allow moving to the next minor
+#   upgrade_allow_unhealthy=true skip the pre-flight health gate
+#   upgrade_nodes=rpi-01,rpi-02  upgrade only these nodes. Not --limit: kubectl
+#                                runs on the control plane, which must stay in
+#                                the run (and be probed). Workers refuse until
+#                                the control plane is at k8s_version.
+#   patch_drain_timeout=600s     longer drain timeout (default 300s)
+
+- name: "Probe | Discover each node's SSH endpoint"
+  hosts: k8s
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: "Probe | Endpoint and identity (bootstrapped nodes only)"
+      ansible.builtin.include_tasks:
+        file: tasks/probe_ssh.yml
+        apply:
+          tags: [always]
+      tags: [always]
+      vars:
+        probe_allow_fresh: false
+
+    - name: "Probe | Control plane is in the run"
+      ansible.builtin.assert:
+        that: groups['k8s_control_plane'][0] in ansible_play_hosts_all
+        fail_msg: >-
+          --limit left out {{ groups['k8s_control_plane'][0] }}, where kubectl runs.
+          Use -e upgrade_nodes=<node>[,<node>] instead of --limit.
+        quiet: true
+      run_once: true
+
+- name: "Upgrade | Versions"
+  hosts: k8s
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: "Upgrade | Installed kubeadm, kubelet, kubectl"
+      ansible.builtin.command: dpkg-query -W -f '${Package} ${Version}\n' kubeadm kubelet kubectl
+      register: _k8s_pkgs
+      changed_when: false
+      check_mode: false
+
+    # The API server's version, and the version each node's running kubelet
+    # reports, both without the leading v.
+    - name: "Upgrade | Versions the control plane and kubelets report"
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - kubectl version -o json
+        - kubectl get nodes -o json
+      environment:
+        KUBECONFIG: /etc/kubernetes/admin.conf
+      register: _k8s_cluster
+      changed_when: false
+      check_mode: false
+      run_once: true
+      delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+
+    - name: "Upgrade | Record the cluster's versions on the control plane"
+      ansible.builtin.set_fact:
+        _k8s_server_version: "{{ (_k8s_cluster.results[0].stdout | from_json).serverVersion.gitVersion | regex_replace('^v', '') | regex_replace('[+-].*$', '') }}"
+        _k8s_kubelets: "{{ dict(_nodes | map(attribute='metadata.name') | zip(_nodes | map(attribute='status.nodeInfo.kubeletVersion') | map('regex_replace', '^v', ''))) }}"
+      run_once: true
+      delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+      delegate_facts: true
+      vars:
+        _nodes: "{{ (_k8s_cluster.results[1].stdout | from_json)['items'] }}"
+
+    # Up to date: all three packages at k8s_version and the running kubelet
+    # reporting it.
+    - name: "Upgrade | Work out what this node needs"
+      ansible.builtin.set_fact:
+        _k8s_installed: "{{ _installed }}"
+        _k8s_upgrade_needed: "{{ (_installed.values() | unique | list) != [k8s_version] or _reported != k8s_version }}"
+        _k8s_selected: "{{ upgrade_nodes is not defined or inventory_hostname in upgrade_nodes.split(',') }}"
+      vars:
+        _reported: "{{ hostvars[groups['k8s_control_plane'][0]]._k8s_kubelets[inventory_hostname] | default('') }}"
+        _installed: "{{ dict(_k8s_pkgs.stdout_lines | map('split') | map('first') | zip(_k8s_pkgs.stdout_lines | map('split') | map('last') | map('regex_replace', '-.*$', ''))) }}"
+
+    - name: "Upgrade | Report"
+      ansible.builtin.debug:
+        msg:
+          - "packages: {{ _k8s_installed | dictsort | map('join', ' ') | join(', ') }}"
+          - "kubelet reports: {{ hostvars[groups['k8s_control_plane'][0]]._k8s_kubelets[inventory_hostname] | default('not a node') }}"
+          - "control plane: {{ hostvars[groups['k8s_control_plane'][0]]._k8s_server_version }}, target: {{ k8s_version }}"
+          - "{{ 'up to date' if not (_k8s_upgrade_needed | bool) else ('to upgrade' if _k8s_selected | bool else 'behind, not in upgrade_nodes') }}"
+
+- name: "Upgrade | Pre-flight checks"
+  hosts: k8s_control_plane
+  become: true
+  gather_facts: false
+
+  vars:
+    _server: "{{ _k8s_server_version }}"
+    _server_minor: "{{ _server.split('.')[:2] | join('.') }}"
+    _kubelets_ahead: "{{ _k8s_kubelets | dict2items | rejectattr('value', 'version', k8s_version, '<=') | map(attribute='key') | list }}"
+
+  tasks:
+    - name: "Upgrade | Refuse a downgrade"
+      ansible.builtin.assert:
+        that:
+          - k8s_version is version(_server, '>=')
+          - _kubelets_ahead | length == 0
+        fail_msg: >-
+          k8s_version {{ k8s_version }} is older than the cluster (control plane {{ _server }},
+          kubelets ahead of it: {{ _kubelets_ahead | join(', ') | default('none', true) }}).
+          kubeadm can't downgrade; set k8s_version back.
+        quiet: true
+
+    - name: "Upgrade | One minor at a time"
+      ansible.builtin.assert:
+        that: (k8s_minor.split('.')[1] | int) - (_server_minor.split('.')[1] | int) <= 1
+        fail_msg: >-
+          {{ _server_minor }} to {{ k8s_minor }} skips a minor; kubeadm upgrades one minor at a time.
+          Upgrade through each minor in turn.
+        quiet: true
+
+    - name: "Upgrade | Refuse a new minor unless asked"
+      ansible.builtin.assert:
+        that: k8s_minor == _server_minor or (k8s_minor_upgrade | default(false) | bool)
+        fail_msg: >-
+          {{ _server }} to {{ k8s_version }} is a new minor. Check Cilium's tested matrix and the
+          Kubernetes changelog, then re-run with -e k8s_minor_upgrade=true.
+        quiet: true
+
+    - name: "Upgrade | Every node Ready, every pod Running or Completed"
+      ansible.builtin.include_tasks: tasks/k8s_health.yml
+      vars:
+        k8s_health_allow: "{{ upgrade_allow_unhealthy | default(false) }}"
+        k8s_health_override: upgrade_allow_unhealthy
+      when: >-
+        groups['k8s'] | map('extract', hostvars)
+        | selectattr('_k8s_upgrade_needed', 'truthy') | selectattr('_k8s_selected', 'truthy') | list | length > 0
+
+- name: "Upgrade | Control plane"
+  hosts: k8s_control_plane
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Upgrade | kubeadm upgrade apply, kubelet, kubectl"
+      ansible.builtin.include_tasks: tasks/k8s_upgrade_node.yml
+      vars:
+        k8s_upgrade_cp: true
+      when: _k8s_upgrade_needed | bool and _k8s_selected | bool
+
+- name: "Upgrade | Workers"
+  hosts: k8s_workers:!k8s_data
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Upgrade | kubeadm upgrade node, kubelet, kubectl"
+      ansible.builtin.include_tasks: tasks/k8s_upgrade_node.yml
+      vars:
+        k8s_upgrade_cp: false
+      when: _k8s_upgrade_needed | bool and _k8s_selected | bool
+
+- name: "Upgrade | Data node"
+  hosts: k8s_data
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Upgrade | kubeadm upgrade node, kubelet, kubectl"
+      ansible.builtin.include_tasks: tasks/k8s_upgrade_node.yml
+      vars:
+        k8s_upgrade_cp: false
+      when: _k8s_upgrade_needed | bool and _k8s_selected | bool
+
+- name: "Upgrade | Cluster after"
+  hosts: k8s_control_plane
+  become: true
+  gather_facts: false
+
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+  tasks:
+    - name: "Upgrade | Nodes and unhealthy pods"
+      ansible.builtin.shell: |
+        kubectl version
+        kubectl get nodes -o wide
+        echo "-- pods not Running or Completed"
+        kubectl get pods -A --no-headers \
+          | awk '$4 != "Running" && $4 != "Completed" {print $1 "/" $2 " " $4}'
+      register: _cluster_after
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "Upgrade | Cluster report"
+      ansible.builtin.debug:
+        msg: >-
+          {{ _cluster_after.stdout_lines
+             + ['upgraded: ' ~ (groups['k8s'] | map('extract', hostvars) | selectattr('_k8s_upgraded', 'defined')
+                                | map(attribute='inventory_hostname') | join(', ') | default('none', true))]
+             + ['Next: controller.yml -K --tags client (kubectl on WSL), then cluster_status.yml'] }}

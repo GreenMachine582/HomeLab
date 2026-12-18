@@ -3,7 +3,8 @@
 How changes get into HomeLab. The same rules apply in
 [homelab-cluster](https://github.com/GreenMachine582/homelab-cluster/blob/main/CONTRIBUTING.md).
 
-**Quick links:** [🔀 Flow](#-flow) · [💻 Where to work](#-where-to-work) · [✍️ Commit messages](#️-commit-messages) ·
+**Quick links:** [🔀 Flow](#-flow) · [🔀 Branches](#-branches) · [📬 Pull requests](#-pull-requests) ·
+[🚢 Releasing](#-releasing) · [💻 Where to work](#-where-to-work) · [✍️ Commit messages](#️-commit-messages) ·
 [⚙️ Ansible changes](#️-ansible-changes)
 
 ---
@@ -11,16 +12,109 @@ How changes get into HomeLab. The same rules apply in
 ## 🔀 Flow
 
 ```
-branch ──► commits (signed) ──► PR to main ──► checks pass ──► merge ──► git pull in WSL ──► run the playbook
+branch ──► commits (signed) ──► PR to dev ──► checks pass ──► merge ──► release to main ──► git pull in WSL ──► run the playbook
 ```
 
-- 🔒 `main` is protected. Changes go through a PR. Direct pushes, force-pushes and branch deletion are blocked.
-- ✍️ Every commit on `main` must be signed.
+- 🌿 `dev` is the default branch and takes every PR. `main` only holds released code, and only takes release PRs
+  from `dev` ([🚢 Releasing](#-releasing)). The repo-kit sections below hold the branch, PR and release rules;
+  `.repo-kit.toml` configures them, and `rk github` applies the rulesets.
+- 🐧 The WSL clone stays on `main`, so a playbook runs as released. Releases have no fixed cadence: cut one when a
+  merged change needs to run.
 - 🎯 One change per PR. A playbook change and the docs that describe it go in the same PR.
-- ➕ Update an open PR by adding commits, or by merging `main` into the branch. Never rebase and force-push.
 
-**Branch names:** `<area>/<short-description>`, for example `k8s/cloudflared-cli`, `k8s/gateway-check-route`,
-`docs/k8s-restructure`.
+---
+
+<!-- >>> repo-kit: branches -->
+## 🔀 Branches
+
+```
+feat/x ──commits──► draft PR to dev ──► ready ──► checks pass ──► merge commit ──► dev
+                                                                                    │
+           tag vX.Y.Z ◄── release PR merged ◄── dev → main PR ◄─────────────────────┘
+               │
+               └──► main merged back into dev
+```
+
+- **`dev`** is the default branch and the base for feature PRs.
+- **`main`** only holds released code, and only takes release PRs from `dev`. Consumers pin tags (`…@vX.Y.Z`),
+  never branches.
+- Neither takes a direct push: every change goes through a PR, merged with a **merge commit**.
+- Branches are named `<type>/<short-description>` (`feat/folder-picker`, `docs/adoption`), using the commit types
+  below. Each holds one topic and lives until its PR merges.
+- One branch is one worktree: `rk wt start <branch>` creates both and sets the worktree up. When the PR has merged,
+  `rk wt done <branch>` removes them.
+<!-- <<< repo-kit: branches -->
+
+<!-- >>> repo-kit: pull-requests -->
+## 📬 Pull requests
+
+- A PR is one topic, made of related commits. Code and the docs that describe it go in the same PR.
+- Open it as a **draft**, and mark it ready when it's done. Only ready PRs are kept current by the PR bot, which
+  merges the base in when it moves. Add the `wip` label to a ready PR under rework.
+- Update an open PR by adding commits, or by merging its base in with `rk wt sync`. Never rebase or force-push:
+  others may have the branch, or have chained a PR on it.
+
+### Commits
+
+PRs are merged with a merge commit, so every commit lands on `dev` as written and release-please reads each one.
+**Every commit** must be a [Conventional Commit](https://www.conventionalcommits.org), with a first line of at most
+100 characters and a body that explains why. Merge commits are skipped by the `commits` check. `rk install --hooks` runs the same check on each
+commit, before it's made.
+
+| Type | For | In the changelog |
+|---|---|---|
+| `feat` | New behaviour | Yes (minor bump) |
+| `fix` | Something that was broken | Yes (patch) |
+| `perf` | Faster or lighter, same behaviour | Yes (patch) |
+| `build` | Tooling and dependencies | Yes (patch) |
+| `docs` | Documentation only | No |
+| `refactor` | Restructuring with the same behaviour | No |
+| `test` | Tests only | No |
+| `ci` | GitHub Actions workflows | No |
+| `chore` | Housekeeping that changes no behaviour | No |
+| `style` | Formatting only | No |
+| `revert` | Undoing an earlier commit | Yes |
+
+A breaking change is `feat!:` (or any type with `!`), plus a `BREAKING CHANGE:` footer in that commit's body
+explaining what to change.
+
+### PR titles
+
+PR titles are Conventional Commits too, such as `feat: add the folder picker`, checked the same way as the commits.
+<!-- <<< repo-kit: pull-requests -->
+
+<!-- >>> repo-kit: chained-prs -->
+## 🔗 Several PRs at once
+
+Small PRs are reviewed faster and conflict less. When one piece of work builds on another, chain them instead of
+opening one big PR:
+
+1. `feat/a` → a PR into `dev`.
+2. `rk wt start feat/b --from feat/a` → a PR with **base `feat/a`**. Its diff shows only B's commits, and the checks
+   run on it as usual.
+3. Merge A. GitHub deletes `feat/a` and retargets B's PR to `dev` by itself. B already holds A's commits
+   (merge commits keep them), so nothing conflicts and nothing needs rebasing.
+4. Merge B, and so on down the chain.
+
+Merge the chain in order, starting from the PR nearest `dev`: merging B first would land A's commits with
+it. To pick up a fix made in A after B was branched, merge `feat/a` into `feat/b`.
+<!-- <<< repo-kit: chained-prs -->
+
+<!-- >>> repo-kit: releasing -->
+## 🚢 Releasing
+
+Release whenever `dev` is worth shipping. There's no fixed cadence.
+
+1. Open a PR from `dev` to `main`, titled `release: …`. Wait for the checks, and merge it with a merge commit.
+2. release-please opens or updates **`chore(main): release X.Y.Z`** on `main`, with the version bump and the new
+   `CHANGELOG.md` section worked out from the commits. It's opened by the `gth-release-bot` GitHub App, so the
+   checks run on it.
+3. Review the notes and merge it. That tags `vX.Y.Z`, publishes the GitHub Release with the same notes, and merges
+   `main` back into `dev`.
+
+Never bump a version or edit a released `CHANGELOG.md` section by hand, and never move a `v*` tag: consumers pin
+exact tags.
+<!-- <<< repo-kit: releasing -->
 
 ---
 
@@ -29,11 +123,12 @@ branch ──► commits (signed) ──► PR to main ──► checks pass ─
 | Clone                         | Used for |
 |-------------------------------|----------|
 | 🪟 Windows (OneDrive) `HomeLab/` | Editing, committing (signed) and pushing |
+| 🌳 Windows `~/dev/wt/GreenMachine582-HomeLab/…` | One worktree per branch, from `rk wt start <type>/<desc>` (Claude sessions) |
 | 🐧 WSL `~/homelab`               | Running Ansible. It holds `vault.yml`, `.vault_pass`, `overrides.yml` and the SSH keys |
 
 > [!IMPORTANT]
 > **Commit and push from Windows.** Windows git signs commits with an SSH key. WSL git has no signing key, so its
-> commits are rejected on `main`. After merging, `git pull` in WSL and run from there.
+> commits are rejected on `dev` and `main`. After a release, `git switch main && git pull` in WSL and run from there.
 >
 > `git log --show-signature` reports "No signature" because no allowed-signers file is set. Check a commit with
 > `git cat-file -p <sha> | grep "BEGIN SSH SIGNATURE"` instead.
@@ -62,7 +157,7 @@ Co-Authored-By: …            (optional trailers)
 - **subject**: imperative or descriptive, no trailing period. The whole first line is at most **100 characters**.
 - **`!`** after the type or scope marks a breaking change, for example a variable that must now be set in
   `overrides.yml`: `feat(k8s)!: require k8s_api_client_ip`.
-- **The PR title follows the same format.** GitHub uses it for squash merges.
+- **The PR title follows the same format.** PRs merge with a merge commit, which carries the title.
 
 <details>
 <summary><b>Types</b></summary>
@@ -97,8 +192,9 @@ fix(cluster_status): tell "site route off" from a broken Gateway
 <details>
 <summary><b>The <code>commit-style</code> check</b></summary>
 
-`.github/workflows/commit-style.yml` runs on every PR to `main`. Its `commit-style` job checks the PR title and each
-non-merge commit in the PR, and is a required status check. GitHub's own `Merge pull request …` / `Merge branch …`
+`.github/workflows/commit-style.yml` runs on every PR. Its `commit-style` job checks the PR title and each
+non-merge commit in the PR, and is a required status check on `dev` and `main` (`[checks].required` in
+`.repo-kit.toml`), next to repo-kit's `pr-checks / commits` and `pr-checks / pr-title`. GitHub's own `Merge pull request …` / `Merge branch …`
 commits and `git revert`'s `Revert "…"` are exempt. Commits from before the check aren't re-checked.
 
 To fix a bad message, do it **before pushing**: `git commit --amend` for the last commit. Once a commit is pushed,

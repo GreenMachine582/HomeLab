@@ -1,0 +1,15 @@
+---
+# playbooks/tasks/k8s_node_drain.yml
+#
+# Drains the current host. kubectl runs on the control plane. Shared by
+# patch_node.yml (before a reboot) and k8s_upgrade_node.yml (before kubelet
+# moves). The caller's rescue uncordons on a failure.
+
+- name: "Node | Drain {{ inventory_hostname }}"
+  ansible.builtin.command: >-
+    kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data
+    --timeout={{ patch_drain_timeout | default('300s') }}
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  delegate_to: "{{ groups['k8s_control_plane'][0] }}"
+  changed_when: true

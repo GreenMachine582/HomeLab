@@ -3,6 +3,40 @@
 # kubelet, kubeadm and kubectl from pkgs.k8s.io, pinned to k8s_version and
 # held so unattended upgrades never move the cluster (decision 27).
 
+# On a node that's already in a cluster, apt can't upgrade Kubernetes: the
+# control plane has to move first (kubeadm upgrade apply), and kubelet only
+# after a drain. So a k8s_version different from what's installed stops
+# here, and k8s_upgrade.yml does the move. A fresh node installs as before.
+- name: "kubeadm | Installed kubelet and kubeadm"
+  ansible.builtin.command: dpkg-query -W -f '${Version}\n' kubelet kubeadm
+  register: _k8s_installed
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: [k8s, kubeadm]
+
+- name: "kubeadm | Is the node in a cluster"
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: _k8s_joined
+  tags: [k8s, kubeadm]
+
+- name: "kubeadm | Refuse to move Kubernetes with apt on a running node"
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }} runs Kubernetes {{ _versions | join(' / ') }} (kubelet / kubeadm), but
+      k8s_version is {{ k8s_version }}.
+      {{ 'Upgrade with: ansible-playbook -i inventories/k8s.yml playbooks/k8s_upgrade.yml (control plane first, then each node; see docs/K8S_PATCHING.md). Then re-run this.'
+         if _versions | select('version', k8s_version, '<') | list
+         else 'That would be a downgrade, which kubeadm does not support: set k8s_version back to what the cluster runs.' }}
+  vars:
+    _versions: "{{ _k8s_installed.stdout_lines | map('regex_replace', '-.*$', '') | list }}"
+  when:
+    - _k8s_joined.stat.exists
+    - _k8s_installed.rc == 0
+    - _versions | reject('equalto', k8s_version) | list | length > 0
+  tags: [k8s, kubeadm]
+
 - name: "kubeadm | Kubernetes apt repository"
   ansible.builtin.include_tasks: repo.yml
   tags: [k8s, kubeadm]

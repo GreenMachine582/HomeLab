@@ -4,6 +4,26 @@ Open tasks only. Completed tasks are tracked via git history — this file holds
 
 Node roles, ports, and playbook commands are in [CLAUDE.md](./CLAUDE.md), [NODES.md](./NODES.md), and [docs/NETWORK.md](./docs/NETWORK.md). The staged roadmap below follows [docs/consolidated_brief.md](./docs/consolidated_brief.md) §8 — design rationale for the polyrepo migration is in [docs/repo_split_brief.md](./docs/repo_split_brief.md), and for the device/topology model in [docs/topology_data_brief.md](./docs/topology_data_brief.md).
 
+## Tasks
+
+Generated from [`tasks.toml`](./tasks.toml) by `rk tasks render`: edit that file, not this block.
+
+<!-- >>> repo-kit: tasks -->
+## repo-kit adoption and update flow
+
+HomeLab moves to repo-kit's `dev-main` flow: feature PRs into `dev`, releases into `main`. Then the update path
+for the cluster gets the pieces it lacks: Renovate's cloudflared checksum commit that CI accepts, a real
+`kubeadm upgrade` for Kubernetes patch releases, and earlier notice of pending OS updates.
+
+Done when Renovate PRs into dev pass their checks without help, and a Kubernetes patch release rolls out with k8s_upgrade.yml
+
+- [ ] **(you)** Install the Apps, run rk configure and rk github apply
+- [ ] **(lead)** Commit cloudflared checksums with gth-pr-bot on workflow_run
+- [ ] **(lead)** k8s_upgrade.yml: kubeadm upgrade, control plane first, node by node
+- [ ] **(you)** Merge #57 (Kubernetes 1.36.7), then run k8s_upgrade.yml
+- [ ] **(lead)** Earlier update notice: k8s patch PRs, Tailscale origin, security pending
+<!-- <<< repo-kit: tasks -->
+
 ## Stage 0 — Done (baseline)
 
 Mechanism built in-place (`deploy-service` + `services.yml` + Infisical injection + hooks executing); `homelab-edge-services` live (edge Phase 4 complete); observe/camunda/n8n repos extracted, registered, retired from monorepo; Authentik repo + compose + docs; bootstrap playbooks aligned; `topology.yml` v1 + resolver + inventory generation + `device:` migration; `ADDR_<REPO>` injection implemented additively.

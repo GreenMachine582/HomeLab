@@ -1,0 +1,22 @@
+# repo-kit's config for this repo: the one input to everything rk generates or applies.
+# `rk install` wrote this file once; it is yours from here on. Every key and its default:
+# https://github.com/GreenMachine582/repo-kit/blob/main/docs/configuration.md
+
+version = "0.7.0"            # the one pin; change it with `rk upgrade`
+profile = "dev-main"
+
+[project]
+name = "HomeLab"
+release_type = "simple"
+
+[checks]
+# HomeLab's own CI jobs, required next to pr-checks / * on the dev and main rulesets.
+required = ["commit-style", "cloudflared-sums"]
+# PR titles stay Conventional Commits, as commit-style already demands and as Renovate writes them
+# (pr-title only exempts Dependabot). The cost: a merge commit's body repeats a PR's change for
+# release-please, so a feat/fix title can list that change twice in the changelog.
+pr_title = "conventional"
+
+[tasks]
+# Open work lives in tasks.toml; TODO.md holds its generated view (docs/tasks.md).
+render = "TODO.md"

@@ -27,7 +27,7 @@
 
 # containerd.io is held (decision 27). patch_held moves it to the newest
 # release of its pinned minor (containerd_version), never past it.
-# kubelet, kubeadm and kubectl only move with k8s_version (cluster.yml).
+# kubelet, kubeadm and kubectl only move with k8s_upgrade.yml.
 - name: "Patch | Held packages (patch_held)"
   when: patch_held | default(false) | bool
   block:
@@ -99,14 +99,8 @@
   vars:
     _cp: "{{ groups['k8s_control_plane'][0] }}"
   block:
-    - name: "Patch | Drain {{ inventory_hostname }}"
-      ansible.builtin.command: >-
-        kubectl drain {{ inventory_hostname }} --ignore-daemonsets --delete-emptydir-data
-        --timeout={{ patch_drain_timeout | default('300s') }}
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      delegate_to: "{{ _cp }}"
-      changed_when: true
+    - name: "Patch | Drain"
+      ansible.builtin.include_tasks: k8s_node_drain.yml
 
     # Not ansible.builtin.reboot: its SSH session (over Tailscale, or a
     # ControlPersist socket) can hang on the dying node. Same as argon_case.
@@ -142,38 +136,8 @@
       ansible.builtin.set_fact:
         _patch_rebooted: true
 
-    # The API itself is down for a while when the control plane reboots.
-    - name: "Patch | Wait for {{ inventory_hostname }} to be Ready"
-      ansible.builtin.command: kubectl wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=30s
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      delegate_to: "{{ _cp }}"
-      register: _ready
-      until: _ready.rc == 0
-      retries: 30
-      delay: 20
-      changed_when: false
-
-    - name: "Patch | Uncordon {{ inventory_hostname }}"
-      ansible.builtin.command: kubectl uncordon {{ inventory_hostname }}
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      delegate_to: "{{ _cp }}"
-      changed_when: true
-
-    - name: "Patch | Wait for Cilium on {{ inventory_hostname }}"
-      ansible.builtin.command: >-
-        kubectl -n kube-system wait pod -l k8s-app=cilium
-        --field-selector=spec.nodeName={{ inventory_hostname }}
-        --for=condition=Ready --timeout=30s
-      environment:
-        KUBECONFIG: /etc/kubernetes/admin.conf
-      delegate_to: "{{ _cp }}"
-      register: _cilium_ready
-      until: _cilium_ready.rc == 0
-      retries: 20
-      delay: 15
-      changed_when: false
+    - name: "Patch | Ready, uncordon, Cilium"
+      ansible.builtin.include_tasks: k8s_node_return.yml
 
   rescue:
     # Leave nothing cordoned behind a failed drain or reboot; the run stops
