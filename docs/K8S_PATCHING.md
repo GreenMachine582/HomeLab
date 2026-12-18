@@ -39,6 +39,32 @@ Saturday of the month, 09:00 Sydney time (homelab-cluster
 
 ## ▶️ Run
 
+### One command
+
+```bash
+cd ~/homelab && git switch main
+scripts/monthly_patch.sh              # asks once, before any node is patched
+scripts/monthly_patch.sh --report     # what's pending; changes nothing
+```
+
+`scripts/monthly_patch.sh` runs the manual steps below in order and reads each one's output, so you only look when
+something needs you:
+
+| Stage | Does | Stops (❌) when |
+| --- | --- | --- |
+| 0. Pre-checks | Checkout on main and clean, `git pull --ff-only`, tools present, API answers | Any of those fails |
+| 1. Report | `patch_nodes.yml --tags report`, one line per node. Adds `-e patch_held=true` itself for a containerd.io update; a kube* update is a warning (that's `k8s_upgrade.yml`) | The report fails |
+| 2. Patch | `patch_nodes.yml`, after one `y` (`--yes` skips it). Skipped when nothing is pending | A node fails: prints only the failing task's output, the fix from 🩺 Troubleshooting for it, and which nodes were patched, failed and not touched |
+| 3. Health | `cluster_status.yml`; collects its `WARNING:` lines (`--no-status` skips it) | It fails (e.g. the connectivity test) |
+| 4. Flux and pods | Every Kustomization and HelmRelease Ready; pods Running or Completed | A Flux object isn't Ready |
+| 5. Summary | Stage results, warnings, log folder | |
+
+Exit status: 0 clean, 1 finished with warnings, 2 stopped. Each stage's full output is in
+`~/homelab-patch-logs/<date-time>/`. Arguments after `--` go to `patch_nodes.yml`, so the extra vars below work:
+`scripts/monthly_patch.sh -- -e patch_nodes=rpi-01`.
+
+### By hand
+
 ```bash
 cd ~/homelab && git switch main && git pull   # main: the released code
 
