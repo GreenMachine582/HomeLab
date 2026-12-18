@@ -120,13 +120,21 @@ recap_failed_hosts() {
 }
 
 # task_messages <log> <task name>: "host: line" for each line of the msg the
-# named debug task printed (result_format = yaml in ansible.cfg).
+# named debug task printed. Reads both result formats: yaml (ansible.cfg's
+# result_format) and JSON (what ansible-core before 2.13 prints, as it
+# ignores that setting).
 task_messages() {
   awk -v want="TASK [$2]" -v q="'" '
+    function unjson(x) { sub(/^ +"/, "", x); sub(/",?$/, "", x); gsub(/\\"/, "\"", x); gsub(/\\\\/, "\\", x); return x }
     /^TASK \[/ { t = $0; sub(/ \*+$/, "", t); inside = (t == want); next }
     /^(PLAY|RUNNING HANDLER) / { inside = 0; next }
     !inside { next }
     /^(ok|changed|skipping): \[/ { h = $0; sub(/^[a-z]+: \[/, "", h); sub(/\].*/, "", h); next }
+    # JSON: "msg": "text" | "msg": [ then one "line", per line (nested lists flattened)
+    /^ *"msg": "/ { s = $0; sub(/^ *"msg": /, "", s); print h ": " unjson(s); next }
+    /^ *"msg": \[/ { next }
+    /^ +"/ { print h ": " unjson($0); next }
+    /^ *[]{}[],?$/ { next }
     /^ *msg:/ { s = $0; sub(/^ *msg: */, "", s); if (s != "") print h ": " unquote(s); next }
     /^ *- / { s = $0; sub(/^ *- /, "", s); print h ": " unquote(s); next }
     /^    +[^ -]/ { s = $0; sub(/^ +/, "", s); print h ": ... " unquote(s) }
@@ -139,6 +147,7 @@ task_messages() {
 status_warnings() {
   awk '
     /^TASK \[/ { if (w != "") print w; w = ""; next }
+    /^ *"msg": "WARNING:/ { s = $0; sub(/^ *"msg": "/, "", s); sub(/"$/, "", s); gsub(/\\"/, "\"", s); print s; next }
     /^ *msg: .?WARNING:/ { if (w != "") print w; w = $0; sub(/^ *msg: .?/, "", w); next }
     w != "" && /^    +[^ ]/ { s = $0; sub(/^ +/, " ", s); w = w s; next }
     w != "" { print w; w = "" }
@@ -247,12 +256,18 @@ while read -r h; do nodes+=("$h"); done < <(cut -d: -f1 <<<"$report" | awk '!see
 
 total_upgradable=0
 held_needs=""
+# Held kube* packages with an update, per node. apt counts them as
+# upgradable, but patching never moves them (k8s_upgrade.yml does), so they
+# don't count as pending here or as left over after the patch.
+declare -A KUBE_HELD=()
 for h in "${nodes[@]}"; do
   n="$(grep -E "^$h: upgradable: " <<<"$report" | grep -oE '[0-9]+$' || echo 0)"
   kernel="$(grep -E "^$h: kernel: " <<<"$report" | sed "s/^$h: kernel: //")"
   held_line="$(grep -E "^$h: held with updates: " <<<"$report" || true)"
   held=""
   [[ -z "$held_line" ]] || held="$(held_updates "$held_line")"
+  KUBE_HELD[$h]="$(tr ' ' '\n' <<<"$held" | grep -cE '^kube(adm|let|ctl)$' || true)"
+  n=$((n - KUBE_HELD[$h]))
   total_upgradable=$((total_upgradable + n))
   line="$h: $n upgradable; $kernel"
   [[ -n "$held" ]] && line+="; held with updates: $held"
@@ -326,12 +341,11 @@ else
     [[ -n "$l" ]] || continue
     h="${l%%:*}"
     left="$(grep -oE '[0-9]+ still upgradable' <<<"$l" | grep -oE '^[0-9]+')"
-    [[ "${left:-0}" -eq 0 ]] || warn "$h still has $left upgradable packages after patching (apt list --upgradable on it; a phased update is normal)."
+    left=$(( ${left:-0} - ${KUBE_HELD[$h]:-0} ))
+    [[ $left -le 0 ]] || warn "$h still has $left upgradable packages after patching, held kube* aside (apt list --upgradable on it; a phased update is normal)."
   done < <(grep -E 'still upgradable' <<<"$after")
 
-  unhealthy="$(task_messages "$log" "Patch | Cluster report" | sed -n '/-- pods not Running or Completed/,$p' | tail -n +2 | grep -v ': Next: ' || true)"
-  [[ -z "$unhealthy" ]] || warn "Pods not Running or Completed after patching: $(cut -d' ' -f2- <<<"$unhealthy" | paste -sd',' | sed 's/,/, /g')"
-
+  # Unhealthy pods: stage 4 checks them (it always runs).
   ok "Patched: ${patched:-none}; rebooted: ${rebooted:-none}"
   STAGE_RESULTS+=("✅ Patch: rebooted ${rebooted:-none}")
 fi
