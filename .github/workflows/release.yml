@@ -12,10 +12,10 @@ jobs:
   release:
     permissions:
       contents: read
-    uses: GreenMachine582/repo-kit/.github/workflows/release.yml@dcad5a8823ffe08401292d68aba7a7ff8bf134ef # v0.7.0
+    uses: GreenMachine582/repo-kit/.github/workflows/release.yml@56e7a1e9d23e7e197cd301d6e1ba8610d8eb6022 # v0.9.0
     with:
       client-id: ${{ vars.GTH_RELEASE_BOT_CLIENT_ID }}
       target-branch: main
-      back-merge-into: "dev"
+      back-merge-into: ""
     secrets:
       RELEASE_BOT_PRIVATE_KEY: ${{ secrets.GTH_RELEASE_BOT_PRIVATE_KEY }}

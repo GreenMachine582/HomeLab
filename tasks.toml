@@ -18,11 +18,11 @@ schema = 1
 title = "repo-kit adoption and update flow"
 order = 1
 summary = """
-HomeLab moves to repo-kit's `dev-main` flow: feature PRs into `dev`, releases into `main`. Then the update path
+HomeLab moves to repo-kit's `main-only` flow: every PR into `main`, releases as release-please PRs. Then the update path
 for the cluster gets the pieces it lacks: Renovate's cloudflared checksum commit that CI accepts, a real
 `kubeadm upgrade` for Kubernetes patch releases, and earlier notice of pending OS updates.
 """
-done_when = "Renovate PRs into dev pass their checks without help, and a Kubernetes patch release rolls out with k8s_upgrade.yml"
+done_when = "Renovate PRs into main pass their checks without help, and a Kubernetes patch release rolls out with k8s_upgrade.yml"
 
 [[tasks]]
 id = "enrol-github-apps"
@@ -33,10 +33,10 @@ owner = "you"
 priority = 1
 summary = """
 Install `gth-pr-bot` and `gth-release-bot` on HomeLab (Settings, Applications, Configure, Only select
-repositories). Then, in a checkout of `dev`: `rk configure`, `rk github diff`, `rk github apply` (sets `dev` as
-the default branch and creates the `repo-kit: dev`, `main` and `tags` rulesets). Then delete the old
-`main: commit-style` ruleset and the classic branch protection on `main`, which `repo-kit: main` replaces.
-Finally run the update-prs caller from the Actions tab on `dev` with dry-run ticked.
+repositories). Then, in a checkout of `main`: `rk configure` (gth-pr-bot's environment on `main`), `rk github
+diff`, `rk github apply` (the `repo-kit: main` and `tags` rulesets; it deletes the stale `repo-kit: dev`). Then
+delete the old `main: commit-style` ruleset and the classic branch protection on `main`, which `repo-kit: main`
+replaces. Finally run the update-prs caller from the Actions tab on `main` with dry-run ticked.
 """
 
 [[tasks]]

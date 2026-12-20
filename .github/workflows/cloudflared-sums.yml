@@ -4,7 +4,7 @@ name: cloudflared sums
 # group_vars/k8s.yml is pinned by hand, and a version bump without the sums
 # breaks controller.yml (#29). This checks the sums against GitHub's asset
 # digests for cloudflared_version on every PR. Required status check on the
-# dev and main rulesets ([checks].required in .repo-kit.toml): cloudflared-sums.
+# main ruleset ([checks].required in .repo-kit.toml): cloudflared-sums.
 #
 # It only checks. On a mismatch it fails and prints the right sums; on a
 # Renovate branch, cloudflared-sums-commit.yml (workflow_run of this one, run

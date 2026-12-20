@@ -11,11 +11,11 @@ Generated from [`tasks.toml`](./tasks.toml) by `rk tasks render`: edit that file
 <!-- >>> repo-kit: tasks -->
 ## repo-kit adoption and update flow
 
-HomeLab moves to repo-kit's `dev-main` flow: feature PRs into `dev`, releases into `main`. Then the update path
+HomeLab moves to repo-kit's `main-only` flow: every PR into `main`, releases as release-please PRs. Then the update path
 for the cluster gets the pieces it lacks: Renovate's cloudflared checksum commit that CI accepts, a real
 `kubeadm upgrade` for Kubernetes patch releases, and earlier notice of pending OS updates.
 
-Done when Renovate PRs into dev pass their checks without help, and a Kubernetes patch release rolls out with k8s_upgrade.yml
+Done when Renovate PRs into main pass their checks without help, and a Kubernetes patch release rolls out with k8s_upgrade.yml
 
 - [ ] **(you)** Install the Apps, run rk configure and rk github apply
 - [ ] **(lead)** Commit cloudflared checksums with gth-pr-bot on workflow_run
