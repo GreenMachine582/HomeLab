@@ -87,7 +87,7 @@ jobs:
           fi
           diff -u k8s.yml.orig k8s.yml || true
 
-          # Signed by GitHub (dev and main require signatures). expectedHeadOid
+          # Signed by GitHub (main requires signatures). expectedHeadOid
           # refuses the commit if the branch moved after the check above.
           jq -n \
             --arg repo "$GITHUB_REPOSITORY" --arg branch "$BRANCH" --arg head "$HEAD" \

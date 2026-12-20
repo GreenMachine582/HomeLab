@@ -12,13 +12,13 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", ":dependencyDashboard"],
   timezone: "Australia/Sydney",
-  // PRs go to dev, like every other PR (CONTRIBUTING.md); main only takes releases.
-  baseBranchPatterns: ["dev"],
+  // PRs go to main, like every other PR (CONTRIBUTING.md).
+  baseBranchPatterns: ["main"],
   // build(deps): ..., which passes commit-style.
   semanticCommits: "enabled",
   semanticCommitType: "build",
   semanticCommitScope: "deps",
-  // Commits through the GitHub API, signed by GitHub: dev and main require signatures.
+  // Commits through the GitHub API, signed by GitHub: main requires signatures.
   platformCommit: "enabled",
   // gth-pr-bot's commits (the cloudflared checksums, update-prs' base merges)
   // don't count as someone else editing the branch, so Renovate keeps
