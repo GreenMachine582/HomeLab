@@ -91,7 +91,7 @@ cilium_cli_version: "v0.20.2"
 # install.yaml is committed as clusters/prod/flux-system/gotk-components.yaml;
 # bumping it is a PR in both repos. The CLI and sops live on the controller.
 # renovate: datasource=github-releases depName=fluxcd/flux2 extractVersion=^v(?<version>.+)$
-flux_version: "2.9.6"
+flux_version: "2.10.2"
 # renovate: datasource=github-releases depName=getsops/sops extractVersion=^v(?<version>.+)$
 sops_version: "3.13.3"
 flux_repo_url: https://github.com/GreenMachine582/homelab-cluster
