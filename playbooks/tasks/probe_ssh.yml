@@ -14,7 +14,9 @@
 #               (only when set: a fresh node still on its DHCP address before
 #               node_network moves it to the static node_ip)
 #   who:   hardened if the homelab key works there -> connect as homelab;
-#          otherwise fresh -> bootstrap_user with a password, asked for once.
+#          fresh if sshd refuses it ("Permission denied") -> bootstrap_user
+#          with a password, asked for once; any other ssh failure stops the
+#          node with the error.
 #
 # Set probe_allow_fresh: false to fail on fresh nodes instead (cluster.yml).
 
@@ -112,6 +114,23 @@
 - name: "Probe | Record result"
   ansible.builtin.set_fact:
     _hardened: "{{ _probe_key.rc == 0 }}"
+    # Fresh means sshd answered and refused the key. Anything else (a reset,
+    # a timeout, a changed host key) says nothing about the node, and taking
+    # it for fresh would try a hardened node as the install user.
+    _key_refused: "{{ _probe_key.rc != 0 and 'Permission denied' in (_probe_key.stderr | default('')) }}"
+
+- name: "Probe | Stop when the key test didn't get an answer"
+  ansible.builtin.fail:
+    msg: >-
+      Couldn't test the homelab key on {{ inventory_hostname }} ({{ _endpoint.label }}):
+      {{ (_probe_key.stderr | default('') | trim).splitlines() | last | default('ssh exit ' ~ _probe_key.rc, true) }}.
+      It isn't treated as a fresh node. A reset or a kex error usually means
+      sshd is refusing this controller for a while after many connections
+      that didn't log in (OpenSSH's PerSourcePenalties): wait a few minutes
+      and re-run, or check journalctl -u ssh on the node.
+  when:
+    - not _hardened
+    - not _key_refused
 
 - name: "Probe | Require an already-bootstrapped node"
   ansible.builtin.fail:
