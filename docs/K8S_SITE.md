@@ -19,7 +19,8 @@ to move the cluster to another site.
 | Situation                   | How you get in |
 |-----------------------------|----------------|
 | Normal                      | Tailscale MagicDNS: Ansible to `<node>.<tailnet>.ts.net`, kubectl via `k8s-api` → laptop-01's Tailscale IP (`k8s_api_client_ip`) |
-| A device not on the tailnet | laptop-01's **subnet route** to the site LAN (router UI, a freshly imaged node, `*.home` services from home). Approve it in the console per use, then disable it ([Router UI](#️-router-ui)) |
+| `*.home` services from home | laptop-01's **Gateway /32 route**: the Gateway IP on :443 only, approved once ([REMOTE_ACCESS.md](./REMOTE_ACCESS.md#-admin-path-to-authhome)) |
+| A device not on the tailnet | Break-glass: laptop-01's **subnet route** to the site LAN (router UI, a freshly imaged node). Turn it on per use, then off ([Router UI](#️-router-ui)) |
 | Tailscale down on a node    | **Break-glass certificate**: RDP to the site PC, then SSH over the LAN with a one-hour cert ([Break-glass](#-break-glass-when-tailscale-is-down)) |
 | laptop-01 off               | `playbooks/wake.yml` (Wake-on-LAN from a Pi). The Pis also do this after every boot |
 | A node hung                 | The Argon button (Pis), or a site power cycle. The Pis boot by themselves, then wake laptop-01 |
@@ -35,7 +36,7 @@ Current site: `192.168.50.0/24`. The values are in `overrides.yml` (`lan_subnet`
 | Router DHCP pool      | `192.168.50.30–192.168.50.239` | The router (shrunk from `.2–.254` on 21 Oct 2026). It can't reserve addresses |
 | Node static IPs       | `.10`, `.11`, `.12`, `.21`     | `ip_*` in `overrides.yml`, applied by `roles/node_network` |
 | Cilium LB-IPAM pool   | `192.168.50.240–192.168.50.250`| homelab-cluster `infrastructure/configs/cilium/` |
-| Gateway               | `192.168.50.240`               | homelab-cluster `infrastructure/configs/gateway/`, and the Cloudflare `*.home` record (DNS only) |
+| Gateway               | `192.168.50.240`               | homelab-cluster `infrastructure/configs/gateway/`, the Cloudflare `*.home` record (DNS only), and `gateway_lan_ip` in `overrides.yml` (laptop-01's /32 route) |
 
 > [!TIP]
 > Keep new static addresses below `.30`, and LoadBalancer IPs at `.240` and above.
@@ -44,13 +45,17 @@ Current site: `192.168.50.0/24`. The values are in `overrides.yml` (`lan_subnet`
 
 ## 🖥️ Router UI
 
-The router UI is reached from home over laptop-01's subnet route. The Tailscale policy never auto-approves the
-route, so it's off until you turn it on:
+The router UI is reached from home over laptop-01's subnet route. This is **break-glass**: two switches, both off by
+default. The Tailscale policy never auto-approves the /24, and the ACL grants it only while
+`tailscale_site_lan_access` is on. The `*.home` services don't need any of this: they use the Gateway's /32
+([REMOTE_ACCESS.md](./REMOTE_ACCESS.md#-admin-path-to-authhome)).
 
-1. Tailscale admin console → **Machines** → laptop-01 → **Edit route settings**: approve the `lan_subnet` route.
-2. On the home PC, browse to `http://<lan_gateway>`. The router sees laptop-01's LAN address, so it treats this as a
+1. Push the break-glass ACL: `ansible-playbook playbooks/tailscale_admin.yml -e tailscale_site_lan_access=true -e confirm=true`.
+2. Tailscale admin console → **Machines** → laptop-01 → **Edit route settings**: approve the `lan_subnet` route.
+3. On the home PC, browse to `http://<lan_gateway>`. The router sees laptop-01's LAN address, so it treats this as a
    local login.
-3. When you're done, untick the route again in the same dialog.
+4. When you're done, untick the route again in the same dialog, and push the normal policy:
+   `ansible-playbook playbooks/tailscale_admin.yml -e confirm=true`.
 
 > [!NOTE]
 > SSH tunnels (`ssh -L`) through a node don't work. The nodes have `AllowTcpForwarding no` (`base_hardening`,
@@ -122,9 +127,11 @@ The policy:
 - lets admins reach the nodes on `ssh_port`, 22 and 6443
 - lets WSL on the main PC (`tag:dev-wsl`) reach the nodes the same way, since controller traffic leaves as that tag
   once WSL runs its own `tailscaled`, and lets admins reach WSL on 22 ([REMOTE_ACCESS.md](./REMOTE_ACCESS.md))
-- tags the PC's Windows client `tag:dev-pc`: it keeps reaching the nodes (and the site route), but your devices
-  reach only the ports in `dev_pc_ports` on it
-- makes the site route admins-only, never auto-approved (you approve it per use)
+- tags the PC's Windows client `tag:dev-pc`: it keeps reaching the nodes (and the Gateway's HTTPS), but your
+  devices reach only the ports in `dev_pc_ports` on it
+- lets admins and `tag:dev-pc` reach the Gateway IP on 443 only, over laptop-01's /32 route
+- grants the whole site route only with `-e tailscale_site_lan_access=true` (break-glass)
+- auto-approves no route: approve the Gateway /32 once in the console; approve the site /24 only per use
 - stops nodes from connecting to your devices
 
 Optional `overrides.yml` value: `tailscale_admin_login` (your login email), which turns on the policy's built-in
@@ -213,13 +220,14 @@ Gateway, the tunnel and the apps.
 5. **Update the site-specific values elsewhere** in PRs, before Flux comes back:
    - homelab-cluster: the LB-IPAM pool (`infrastructure/configs/cilium/lb-ipam-pool.yaml`), the Gateway's
      `spec.addresses`, and Cilium's `k8sServiceHost` (laptop-01's new LAN IP) in the HelmRelease.
-   - HomeLab: `gateway_lan_ip` in `cluster_status.yml`.
+   - HomeLab: `gateway_lan_ip` in `overrides.yml`. laptop-01 then advertises the new /32 (step 4 again, or
+     `bootstrap.yml --limit laptop-01 --tags tailscale`): approve it in the console and remove the old one.
    - Cloudflare: the `*.home` A record → the new Gateway IP (homelab-cluster `docs/CLOUDFLARE.md`, "Cloudflare
      setup").
    - The [Site LAN](#-site-lan) table above.
 6. **Rebuild:**
    ```bash
-   ansible-playbook playbooks/tailscale_admin.yml -e confirm=true     # the policy includes the new site route
+   ansible-playbook playbooks/tailscale_admin.yml -e confirm=true     # the policy picks up the new Gateway IP and site route
    ansible-playbook playbooks/controller.yml -K                       # k8s-api → Tailscale IP
    ansible-playbook playbooks/cluster_reset.yml                       # type "reset"
    ansible-playbook playbooks/cluster.yml

@@ -53,7 +53,8 @@ GitHub main ──────────────► Flux        everything
 | Situation                   | How you get in |
 |-----------------------------|----------------|
 | Normal                      | Tailscale MagicDNS: Ansible to `<node>.<tailnet>.ts.net`, kubectl via `k8s-api` → laptop-01's Tailscale IP |
-| A device not on the tailnet | laptop-01's subnet route to the site LAN. Approve it in the Tailscale console when you need it, then disable it |
+| `*.home` admin UIs from home (`auth.home`, Grafana) | laptop-01's Gateway-only route: the Gateway IP as a /32, HTTPS only, approved once ([REMOTE_ACCESS.md](./docs/REMOTE_ACCESS.md#-admin-path-to-authhome)) |
+| A device not on the tailnet | Break-glass: laptop-01's subnet route to the site LAN. Turn it on only when you need it, then off again |
 | Tailscale down on a node    | Break-glass: RDP to the site PC, SSH over the LAN with a one-hour certificate |
 | laptop-01 off               | `playbooks/wake.yml` (Wake-on-LAN from a Pi). The Pis also wake it after every boot |
 
@@ -153,7 +154,8 @@ HomeLab/
    any other source are removed, such as the old LAN after a site move. A 5-minute auto-rollback guards against
    lockout.
 3. 🌐 **Tailscale:** nodes are tagged `tag:homelab` by admins only, can't connect to your devices, and never accept
-   routes. The site subnet route is never auto-approved.
+   routes. No route is auto-approved. The tailnet reaches the site LAN only on the Gateway's HTTPS (a /32 route);
+   the whole site subnet is break-glass, and playbooks stop while it's approved.
 4. 🆘 **Break-glass:** one-hour SSH certificates signed by an offline CA, for when Tailscale is down.
 5. 🔐 **Secrets:** Ansible Vault and `overrides.yml` stay on the controller and are never committed. Cluster
    secrets are SOPS + age in homelab-cluster.

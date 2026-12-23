@@ -21,9 +21,10 @@
   connection: local
   gather_facts: false
 
-  # ssh_port, lan_subnet, tailscale_subnet_router, tailscale_admin_login and
-  # the vault_* values all live in group_vars/all (overrides.yml, vault.yml),
-  # which localhost sees directly.
+  # ssh_port, lan_subnet, lan_gateway, gateway_lan_ip, tailscale_subnet_router,
+  # tailscale_site_lan_access, tailscale_admin_login and the vault_* values all
+  # live in group_vars/all (overrides.yml, vault.yml), which localhost sees
+  # directly. Break-glass: -e tailscale_site_lan_access=true.
   vars:
     tailscale_site_route: "{{ lan_subnet if tailscale_subnet_router | default(false) | bool else '' }}"
     tailscale_stale_devices: ['homelab-edge', 'homelab-observe', 'homelab-svc-01']
@@ -49,6 +50,11 @@
       no_log: true
 
     # ── Policy ────────────────────────────────────────────────────────────────
+    - name: "Tailscale admin | Check the Gateway IP is set"
+      ansible.builtin.assert:
+        that: gateway_lan_ip | default('EDIT_BEFORE_USE') != 'EDIT_BEFORE_USE'
+        fail_msg: Set gateway_lan_ip in overrides.yml (the cluster Gateway's LB IP).
+
     - name: "Tailscale admin | Render the policy"
       ansible.builtin.set_fact:
         _policy: "{{ lookup('ansible.builtin.template', playbook_dir ~ '/../tailscale/policy.hujson.j2') }}"

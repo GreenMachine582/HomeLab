@@ -85,6 +85,8 @@
           - sshpass
           - gpg
           - curl
+          # password_hash (roles/users) once Python is 3.13+ and has no crypt
+          - python3-passlib
         state: present
         update_cache: true
         cache_valid_time: 3600

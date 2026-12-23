@@ -15,6 +15,11 @@
 		"tag:dev-pc": ["autogroup:admin"],
 	},
 
+	// No autoApprovers. laptop-01's Gateway /32 is approved once by hand in
+	// the console: an auto-approver for tag:homelab would let any tagged node
+	// (a compromised Pi) advertise the same /32 and take the admin traffic.
+	// The site /24 stays a manual, break-glass approval.
+
 	"acls": [
 		// Everyone's own devices (PC, laptop, phone) can reach each other.
 		{"action": "accept", "src": ["autogroup:member"], "dst": ["autogroup:self:*"]},
@@ -42,14 +47,20 @@
 		// Your devices reach only these dev ports on Windows (dev_pc_ports).
 		{"action": "accept", "src": ["autogroup:admin"], "dst": ["tag:dev-pc:{{ dev_pc_ports | join(',') }}"]},
 {% endif %}
-{% if tailscale_site_route %}
 
-		// Admins reach the site LAN through laptop-01's subnet route (router
-		// UI, nodes not yet on the tailnet). Deliberately not auto-approved:
-		// approve the route in the console when needed and disable it after,
-		// so site LAN access is off by default (docs/K8S_SITE.md). Windows
-		// too: WSL doesn't accept routes, so its site LAN traffic goes out
-		// through Windows as tag:dev-pc.
+		// The admin path: your devices reach the cluster Gateway's HTTPS
+		// through laptop-01's /32 route, so auth.home (the Authentik admin
+		// UI and API) and the other *.home names work from anywhere. Nothing
+		// else on the site LAN (docs/REMOTE_ACCESS.md § Admin path to
+		// auth.home). Windows too: WSL doesn't accept routes, so its traffic
+		// goes out through Windows as tag:dev-pc.
+		{"action": "accept", "src": ["autogroup:admin", "tag:dev-pc"], "dst": ["{{ gateway_lan_ip }}:443"]},
+{% if tailscale_site_route and tailscale_site_lan_access | default(false) | bool %}
+
+		// Break-glass (tailscale_site_lan_access): admins reach the whole
+		// site LAN through laptop-01's subnet route (router UI, nodes not yet
+		// on the tailnet). Also needs the /24 approved in the console; turn
+		// both off afterwards (docs/K8S_SITE.md § Site LAN).
 		{"action": "accept", "src": ["autogroup:admin", "tag:dev-pc"], "dst": ["{{ tailscale_site_route }}:*"]},
 {% endif %}
 		// Nothing else: homelab nodes can't initiate connections to your devices.
@@ -80,7 +91,18 @@
 		},
 		{
 			"src": "tag:homelab",
-			"deny": ["{{ tailscale_admin_login }}:22", "tag:dev-wsl:22", "tag:dev-pc:445"],
+			"deny": ["{{ tailscale_admin_login }}:22", "tag:dev-wsl:22", "tag:dev-pc:445", "{{ gateway_lan_ip }}:443"],
+		},
+		{
+			// The admin path is the Gateway's HTTPS and nothing else.
+			"src": "{{ tailscale_admin_login }}",
+			"accept": ["{{ gateway_lan_ip }}:443"],
+			"deny": ["{{ gateway_lan_ip }}:80"{% if not tailscale_site_lan_access | default(false) | bool and lan_gateway | default('EDIT_BEFORE_USE') != 'EDIT_BEFORE_USE' %}, "{{ lan_gateway }}:443"{% endif %}],
+		},
+		{
+			"src": "tag:dev-pc",
+			"accept": ["{{ gateway_lan_ip }}:443"],
+			"deny": ["{{ gateway_lan_ip }}:80"{% if not tailscale_site_lan_access | default(false) | bool and lan_gateway | default('EDIT_BEFORE_USE') != 'EDIT_BEFORE_USE' %}, "{{ lan_gateway }}:443"{% endif %}],
 		},
 	],
 {% endif %}

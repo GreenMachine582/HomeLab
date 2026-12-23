@@ -31,6 +31,8 @@ Common issues, diagnostic commands, and recovery procedures. Organised by area.
     * [Node not appearing in Tailscale admin console](#node-not-appearing-in-tailscale-admin-console)
     * [Play fails with "A Tailscale device named '<host>' already exists in the tailnet"](#play-fails-with-a-tailscale-device-named-host-already-exists-in-the-tailnet)
     * [Cannot reach a node over Tailscale](#cannot-reach-a-node-over-tailscale)
+    * [`*.home` (auth.home, Grafana) doesn't load from home](#home-authhome-grafana-doesnt-load-from-home)
+    * [Playbook stops: "site LAN route is approved"](#playbook-stops-site-lan-route-is-approved)
   * [🔐 Infisical](#-infisical)
     * [Bootstrap playbook reports Infisical already initialised — nothing provisioned or seeded](#bootstrap-playbook-reports-infisical-already-initialised--nothing-provisioned-or-seeded)
     * [Bootstrap instance/seed step fails with an authentication or 4xx/5xx error](#bootstrap-instanceseed-step-fails-with-an-authentication-or-4xx5xx-error)
@@ -428,6 +430,31 @@ Same fix as [Node not appearing in Tailscale admin console](#node-not-appearing-
 
 Review ACLs in the Tailscale admin console. See `docs/NETWORK.md` for the recommended ACL policy. Remember that each 
 node has its own Tailscale IP — ensure ACL rules reference node IPs or tags directly, not just the subnet route.
+
+### `*.home` (auth.home, Grafana) doesn't load from home
+
+From home, `*.home` goes over laptop-01's Gateway /32 route ([REMOTE_ACCESS.md](./REMOTE_ACCESS.md#-admin-path-to-authhome)).
+`ansible-playbook playbooks/cluster_status.yml` tells "no route" from "Gateway broken". Check, in order:
+
+1. **The route is approved:** Tailscale console → Machines → laptop-01 → Edit route settings. `gateway_lan_ip/32`
+   is ticked. A new or changed Gateway IP needs approving again.
+2. **laptop-01 advertises it:** `tailscale status` on the PC lists laptop-01 as serving it. If not, check
+   `gateway_lan_ip` in `overrides.yml` and run `bootstrap.yml --limit laptop-01 --tags tailscale`.
+3. **The policy is pushed:** `tailscale_admin.yml -e confirm=true` after any change to `gateway_lan_ip`.
+4. **Your device accepts routes:** on by default on Windows, macOS and phones; Linux needs
+   `tailscale set --accept-routes`.
+5. **Both nodes are up:** laptop-01 routes, and rpi-03 holds the Gateway IP.
+6. **"Flow does not apply to current user"** on auth.home: all tailnet traffic arrives from laptop-01's LAN IP, so
+   failed logins there lower one shared reputation score. Clear it in Admin → Customization → Reputation scores
+   (from the site LAN), or with `ak shell` (homelab-cluster `docs/AUTHENTIK.md`).
+
+Don't approve the site /24 to work around this: it opens every site device, and playbooks stop while it's on.
+
+### Playbook stops: "site LAN route is approved"
+
+`playbooks/tasks/probe_ssh.yml` refuses to run while laptop-01's site subnet route is approved, because SSH to the
+nodes then fails like a refused key. Disable the route (Machines → laptop-01 → Edit route settings), then re-run.
+For deliberate break-glass work, add `-e allow_site_route=true`.
 
 ---
 

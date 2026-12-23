@@ -189,6 +189,15 @@
   when: tailscale_advertise_routes | length > 0
   tags: [tailscale, routes]
 
+- name: "Tailscale | Refuse placeholder routes"
+  ansible.builtin.assert:
+    that: "'EDIT_BEFORE_USE' not in (tailscale_advertise_routes | join(','))"
+    fail_msg: >-
+      A route is still a placeholder ({{ tailscale_advertise_routes | join(', ') }}).
+      Set gateway_lan_ip (and lan_subnet) in overrides.yml.
+  when: tailscale_advertise_routes | length > 0
+  tags: [tailscale, routes]
+
 - name: "Tailscale | Read current preferences"
   ansible.builtin.command: tailscale debug prefs
   register: ts_prefs

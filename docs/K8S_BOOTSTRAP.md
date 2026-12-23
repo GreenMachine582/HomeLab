@@ -120,12 +120,15 @@ It prompts once, hidden, for the install user's password, if any targeted node i
    has the Pis wake them after every boot. `playbooks/wake.yml` wakes them on demand and waits for SSH. See
    [K8S_SITE.md](./K8S_SITE.md).
 7. **`tailscale`**: installs it from the Debian repo, then joins the tailnet with a freshly minted, single-use,
-   tagged auth key. It also applies `tailscale_advertise_routes` (laptop-01's site subnet route).
-   > **Subnet route approval.** Advertising the route doesn't enable it: it shows as *Awaiting Approval* under the
-   > machine's **Subnets** in the Tailscale admin console until someone approves it. The policy never
-   > auto-approves it, and it's left unapproved while nothing needs it (see "Router UI" in K8S_SITE.md). Everything here reaches the nodes by MagicDNS name, and an unapproved route
-   > exposes less of the site LAN. Approve it only when a tailnet device at home has to reach site LAN IPs
-   > (`192.168.50.x`) directly, and check that no Tailscale client *on the site LAN* accepts routes (Windows and
+   tagged auth key. It also applies `tailscale_advertise_routes`: laptop-01's Gateway /32 always, and the site
+   subnet route with `tailscale_subnet_router`.
+   > **Route approval.** Advertising a route doesn't enable it: it shows as *Awaiting Approval* under the
+   > machine's **Subnets** in the Tailscale admin console until someone approves it. The policy auto-approves
+   > nothing. Approve laptop-01's **Gateway /32** once: it's the admin path to `*.home`, HTTPS only
+   > ([REMOTE_ACCESS.md](./REMOTE_ACCESS.md#-admin-path-to-authhome)). Leave the **site subnet** unapproved while
+   > nothing needs it (see "Router UI" in K8S_SITE.md): everything here reaches the nodes by MagicDNS name, and
+   > playbooks stop while it's approved. Approve it only when a tailnet device at home has to reach other site LAN
+   > IPs directly, and check that no Tailscale client *on the site LAN* accepts routes (Windows and
    > macOS do by default), or it would send local LAN traffic via laptop-01. The k8s nodes don't accept routes
    > (`tailscale_accept_routes: false`), so approving it doesn't change cluster traffic.
    **`node_network`**: Wi-Fi off where `node_disable_wifi`, and a static `node_ip` when `node_network_static`
@@ -153,8 +156,9 @@ ansible-playbook playbooks/bootstrap.yml --limit laptop-01        # re-run: prob
 A newly imaged node at the site is on a DHCP address and not on Tailscale yet, so the controller at home can only
 reach it through laptop-01's subnet route.
 
-1. **Open the route**: in the Tailscale admin console, approve `lan_subnet` under laptop-01's **Subnets**. From WSL,
-   `ping` a site LAN address to check.
+1. **Open the route** (break-glass, [K8S_SITE.md](./K8S_SITE.md#️-router-ui)): push the policy with
+   `-e tailscale_site_lan_access=true`, then approve `lan_subnet` under laptop-01's **Subnets** in the Tailscale admin
+   console. From WSL, `ping` a site LAN address to check. Reverse both when the node is on the tailnet.
 2. **Find and identify it**:
    ```bash
    ansible-playbook playbooks/identify_nodes.yml                                 # SSH hosts on the site LAN, Pi MACs marked
@@ -174,7 +178,8 @@ reach it through laptop-01's subnet route.
    ansible-playbook playbooks/cluster.yml                    # no --limit: the other nodes' UFW must trust the new IP
    ansible-playbook playbooks/cluster_status.yml -e connectivity_test=true
    ```
-6. **Close up**: un-approve the subnet route and delete the `dhcp_<node>` lines.
+6. **Close up**: un-approve the site subnet route (the Gateway /32 stays), push the normal policy
+   (`tailscale_admin.yml -e confirm=true`), and delete the `dhcp_<node>` lines.
 
 ---
 
