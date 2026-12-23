@@ -3,12 +3,12 @@
     ".github/workflows/pr-checks.yml": {
       "layer": "common",
       "mode": "managed",
-      "sha256": "d1a79b6d0f3a0e12f7a5bc35250cf6c674a5729de2c909a92eced04514bafb16"
+      "sha256": "5799df98d9bf998f0ee2a6ac18428dea58805b5c0d6f2452fb38b7db94134de0"
     },
     ".github/workflows/release.yml": {
       "layer": "profiles/main-only",
       "mode": "managed",
-      "sha256": "311a9c8b692fb7f865905d6be7b30e88157fe12285b051c79ff2525bcd7a47a3"
+      "sha256": "017a39d84cb31be69391fcfc1a52b5f21bdcf7f78c07e174cc26cd6d3c2ff9d3"
     },
     ".github/workflows/update-prs-trigger.yml": {
       "layer": "common",
@@ -18,7 +18,7 @@
     ".github/workflows/update-prs.yml": {
       "layer": "common",
       "mode": "managed",
-      "sha256": "9feed6cdfa75772959913e086a40a080c2b1f949be78fe843c6693ef9854e162"
+      "sha256": "9f6cf59e442efbe05336de62e7c8f61d9d3444159476162b6f6bc06feeff993f"
     },
     ".gitignore": {
       "blocks": {
@@ -76,7 +76,7 @@
       "sha256": "af6d5c93023fa01abde4e523fef20e25a723354e477ebc536a6341148a8bce63"
     }
   },
-  "ref_sha": "56e7a1e9d23e7e197cd301d6e1ba8610d8eb6022",
-  "ref_sha_version": "0.9.0",
-  "version": "0.9.0"
+  "ref_sha": "592c6d3dc5811c975f74a2e0780478893d298473",
+  "ref_sha_version": "0.9.1",
+  "version": "0.9.1"
 }
