@@ -110,3 +110,35 @@ acceptance = [
   "patch_nodes.yml's report shows security pending: N per node",
   "K8S_PATCHING.md's What patches what table covers Tailscale, Pi archive packages and k8s patches",
 ]
+
+[phases.edge-as-code]
+title = "Cloudflare and Tailscale admin as code"
+order = 2
+summary = """
+The Tailscale policy is already code (`tailscale_admin.yml`). The Cloudflare security rules are still made by hand
+in the dashboard (homelab-cluster `docs/CLOUDFLARE.md` › Rules). This phase brings them into git the same way.
+"""
+done_when = "the Cloudflare custom and rate limiting rules are applied from git, and the dashboard holds no rule git doesn't"
+
+[[tasks]]
+id = "cloudflare-rules-playbook"
+title = "cloudflare_admin.yml: Cloudflare security rules from git"
+type = "feat"
+phase = "edge-as-code"
+owner = "lead"
+priority = 3
+size = "m"
+paths = ["playbooks/cloudflare_admin.yml", "docs/K8S_SITE.md"]
+summary = """
+Blocked until HomeLab's secrets move to SOPS/age, or another secrets store, which will hold a new Cloudflare API
+token scoped to Zone · WAF · Edit and Zone · Zone · Read on green-tech-hub.com only (not cert-manager's DNS token).
+Then mirror `playbooks/tailscale_admin.yml`: a plain run shows the diff against the live rules, and
+`-e confirm=true` PUTs the `http_request_firewall_custom` and `http_ratelimit` phase entrypoints from a rules file
+in git. An apply replaces each phase whole, so from then on rules are edited only in git.
+"""
+acceptance = [
+  "A plain run shows the diff against the live rules and changes nothing",
+  "-e confirm=true leaves the zone with exactly the three rules in homelab-cluster docs/CLOUDFLARE.md › Rules",
+  "The API token is never printed (no_log on every task that carries it)",
+  "docs/CLOUDFLARE.md says the rules are edited only in git, and points at the playbook",
+]
