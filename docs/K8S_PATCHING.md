@@ -33,9 +33,14 @@ the control plane before any kubelet moves, which apt can't order. `k8s_upgrade.
 (bump `containerd_version`) is a `cluster.yml` run.
 
 No cron runs this. A reboot of the only control plane or of the data node should have someone watching, so it's a
-monthly manual run with a reminder: a CronJob posts the commands to Discord `#homelab-deploys` on the first
-Saturday of the month, 09:00 Sydney time (homelab-cluster
+monthly manual run with a reminder: a CronJob posts the commands to Discord `#homelab-deploys` at 09:00 Sydney
+time on the first Saturday of the month, then every day until the month's round is recorded as done (homelab-cluster
 `infrastructure/configs/flux-notifications/patch-reminder.yaml`).
+
+"Done" is the `patch-status` ConfigMap in `flux-system`, key `done` = `YYYY-MM`. `scripts/monthly_patch.sh` writes it
+when a full run finishes ([stage 5](#one-command)). For a round finished another way, say with `k8s_upgrade.yml`
+or by hand, record it with `scripts/monthly_patch.sh --mark-done`. Check it with
+`kubectl -n flux-system get configmap patch-status -o yaml`. It's runtime state, not in git, and Flux leaves it alone.
 
 ## ▶️ Run
 
@@ -45,6 +50,7 @@ Saturday of the month, 09:00 Sydney time (homelab-cluster
 cd ~/homelab && git switch main
 scripts/monthly_patch.sh              # asks once, before any node is patched
 scripts/monthly_patch.sh --report     # what's pending; changes nothing
+scripts/monthly_patch.sh --mark-done  # only record this month as done (stops the reminder)
 ```
 
 `scripts/monthly_patch.sh` runs the manual steps below in order and reads each one's output, so you only look when
@@ -57,7 +63,8 @@ something needs you:
 | 2. Patch | `patch_nodes.yml`, after one `y` (`--yes` skips it). Skipped when nothing is pending | A node fails: prints only the failing task's output, the fix from 🩺 Troubleshooting for it, and which nodes were patched, failed and not touched |
 | 3. Health | `cluster_status.yml`; collects its `WARNING:` lines (`--no-status` skips it) | It fails (e.g. the connectivity test) |
 | 4. Flux and pods | Every Kustomization and HelmRelease Ready; pods Running or Completed | A Flux object isn't Ready |
-| 5. Summary | Stage results, warnings, log folder | |
+| 5. Done | Records this month in the `patch-status` ConfigMap, so the reminder stops. Not when a kube* update is pending, with `--no-status`, or with args after `--` (a limited run): then it says why, and `--mark-done` records it later | |
+| 6. Summary | Stage results, warnings, log folder | |
 
 Exit status: 0 clean, 1 finished with warnings, 2 stopped. Each stage's full output is in
 `~/homelab-patch-logs/<date-time>/`. Arguments after `--` go to `patch_nodes.yml`, so the extra vars below work:
