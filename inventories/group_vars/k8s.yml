@@ -85,7 +85,7 @@ backup_nfs_ip: "{{ hostvars[groups['k8s_backup'][0]].node_ip }}"
 # renovate: datasource=github-releases depName=cilium/cilium extractVersion=^v(?<version>.+)$
 cilium_version: "1.20.1"
 # renovate: datasource=github-releases depName=cilium/cilium-cli
-cilium_cli_version: "v0.20.2"
+cilium_cli_version: "v0.20.3"
 
 # GitOps (homelab-cluster, M3). flux_version must match the release whose
 # install.yaml is committed as clusters/prod/flux-system/gotk-components.yaml;
@@ -108,10 +108,10 @@ sops_age_recipient: age19k96we2u9cytex9zru4r0yaskqc88aryvh2mw5d7m2etjqschevqgyvr
 # Checksums are GitHub's asset digests (the same as the release notes); on a
 # Renovate PR, .github/workflows/cloudflared-sums.yml fills them in.
 # renovate: datasource=github-releases depName=cloudflare/cloudflared
-cloudflared_version: "2026.10.7"
+cloudflared_version: "2026.12.2"
 cloudflared_sha256:
-  amd64: 1f99fb518b83dec2ba8d870a7cc991d82a77e6196295a3d2754ba17ab9f91872
-  arm64: 3df43aedc9ff291d1735b5cb576cb97e0b157488796db2e32b28aecabb445775
+  amd64: 758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2
+  arm64: 4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947
 
 # Database taint on k8s_data nodes. Off by design (M5): local PV node
 # affinity already pins stateful pods, and a taint would push general pods
