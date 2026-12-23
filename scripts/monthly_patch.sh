@@ -12,7 +12,8 @@
 #   scripts/monthly_patch.sh -- -e patch_nodes=rpi-01  # args after -- go to patch_nodes.yml
 #
 # Stages: 0 pre-checks, 1 report (patch_nodes.yml --tags report), 2 patch
-# (patch_nodes.yml), 3 health (cluster_status.yml), 4 Flux and pods, 5 summary.
+# (patch_nodes.yml), 3 health (cluster_status.yml), 4 Flux and pods, 5 record
+# the month as done, 6 summary.
 # It adds -e patch_held=true by itself when the report shows a containerd.io
 # update. Kubernetes (kube*) updates are only reported: they go through
 # k8s_upgrade.yml, never patching.
@@ -20,11 +21,18 @@
 # Every stage's full output is kept in ~/homelab-patch-logs/<date-time>/.
 # Exit status: 0 clean, 1 finished with warnings, 2 stopped on an error.
 #
+# A full run that finishes (clean or with warnings) records the month as done
+# in the patch-status ConfigMap (flux-system, done=YYYY-MM), which stops
+# homelab-cluster's daily patch-reminder until next month. It doesn't when a
+# Kubernetes patch is still pending (k8s_upgrade.yml), with --no-status, or
+# when args after -- limit the run. --mark-done records it on its own.
+#
 # Options:
 #   --report    stages 0-1 only
 #   --yes, -y   don't ask before patching
 #   --no-pull   skip the git checks and pull (testing a branch)
 #   --no-status skip cluster_status.yml (it runs the Cilium connectivity test, ~5 min)
+#   --mark-done only record this month as done (a round finished by other means)
 
 set -euo pipefail
 
@@ -36,6 +44,7 @@ REPORT_ONLY=false
 ASSUME_YES=false
 DO_PULL=true
 DO_STATUS=true
+MARK_ONLY=false
 EXTRA_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -44,6 +53,7 @@ while [[ $# -gt 0 ]]; do
     --yes | -y) ASSUME_YES=true ;;
     --no-pull) DO_PULL=false ;;
     --no-status) DO_STATUS=false ;;
+    --mark-done) MARK_ONLY=true ;;
     --) shift; EXTRA_ARGS=("$@"); break ;;
     -h | --help) sed -n '2,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (see --help)" >&2; exit 2 ;;
@@ -197,12 +207,31 @@ summary() {
   info "Logs: $LOG_DIR"
 }
 
+# mark_done: record this month's round in the patch-status ConfigMap, which
+# homelab-cluster's patch-reminder reads (it stops posting for the month).
+mark_done() {
+  local month
+  month="$(date +%Y-%m)"
+  kubectl -n flux-system create configmap patch-status \
+    --from-literal=done="$month" --from-literal=at="$(date -Is)" \
+    --dry-run=client -o yaml \
+    | kubectl apply -f - >"$LOG_DIR/05-mark-done.log" 2>&1 \
+    || { warn "Couldn't record $month as done: $(tail -n 2 "$LOG_DIR/05-mark-done.log"). Re-run with --mark-done."; return 1; }
+  ok "Recorded $month as done (patch-reminder stops until next month)"
+}
+
 # Sourced (to test the parsers on a saved log): stop at the helpers.
 # shellcheck disable=SC2317
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
 mkdir -p "$LOG_DIR"
 cd "$REPO"
+
+if $MARK_ONLY; then
+  command -v kubectl >/dev/null || die "Mark done" "kubectl isn't installed. Run playbooks/controller.yml (docs/K8S_BOOTSTRAP.md)."
+  mark_done || exit 2
+  exit 0
+fi
 
 # ---------------------------------------------------------------- 0. pre-checks
 
@@ -401,7 +430,27 @@ fi
 [[ -n "$flux_bad$pods_bad" ]] || ok "Every kustomization and HelmRelease Ready; every pod Running or Completed"
 STAGE_RESULTS+=("$([[ -z "$pods_bad" ]] && echo ✅ || echo ⚠️ ) Flux and pods")
 
-# ---------------------------------------------------------------- 5. summary
+# ---------------------------------------------------------------- 5. done?
+
+kube_pending=0
+for h in "${!KUBE_HELD[@]}"; do kube_pending=$((kube_pending + KUBE_HELD[$h])); done
+
+if [[ $kube_pending -gt 0 ]]; then
+  info "Not recording $(date +%Y-%m) as done: a Kubernetes patch is pending. Run k8s_upgrade.yml, then --mark-done."
+  STAGE_RESULTS+=("⏭️  Done: not yet (Kubernetes patch pending)")
+elif ! $DO_STATUS; then
+  info "Not recording $(date +%Y-%m) as done: cluster_status.yml was skipped. Re-run without --no-status, or --mark-done."
+  STAGE_RESULTS+=("⏭️  Done: not yet (--no-status)")
+elif [[ ${#EXTRA_ARGS[@]} -gt 0 ]]; then
+  info "Not recording $(date +%Y-%m) as done: args after -- may have limited the run. --mark-done once every node is patched."
+  STAGE_RESULTS+=("⏭️  Done: not yet (limited run)")
+elif mark_done; then
+  STAGE_RESULTS+=("✅ Done: $(date +%Y-%m)")
+else
+  STAGE_RESULTS+=("⚠️  Done: couldn't record it")
+fi
+
+# ---------------------------------------------------------------- 6. summary
 
 summary
 [[ ${#WARNINGS[@]} -eq 0 ]] && exit 0 || exit 1
