@@ -267,7 +267,11 @@ console: the next push overwrites it. Summary:
 `tag:homelab` is owned by `autogroup:admin`. laptop-01's site route is **not** auto-approved: approve it in the console
 when you need the site LAN and disable it afterwards, so that access is off by default. SSH port forwarding is off on
 the nodes (`ssh_allow_tcp_forwarding`), which leaves the route as the only way in. The site
-route must never overlap the home LAN; the `tailscale` role refuses to advertise `home_lan_subnet`. See
+route must never overlap the home LAN; the `tailscale` role refuses to advertise `home_lan_subnet`. While the route
+is approved, SSH from the controller to the nodes breaks in ways that look like a refused key. So every playbook that
+probes the nodes (`playbooks/tasks/probe_ssh.yml`: bootstrap, cluster, k8s_upgrade, patching, cluster_status and the
+rest) stops at the start until you disable it;
+`-e allow_site_route=true` overrides that for deliberate break-glass work. See
 [K8S_SITE.md](./K8S_SITE.md) for the remote-site access paths, including break-glass SSH certificates.
 
 ### Key Rotation
