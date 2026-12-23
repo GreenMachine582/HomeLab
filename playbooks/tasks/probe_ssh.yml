@@ -19,6 +19,54 @@
 #          node with the error.
 #
 # Set probe_allow_fresh: false to fail on fresh nodes instead (cluster.yml).
+#
+# First, it refuses to run while laptop-01's site LAN route (lan_subnet) is
+# approved. That route is break-glass only (docs/NETWORK.md), and with it on,
+# SSH from the controller to the nodes fails in ways that look like a refused
+# key. -e allow_site_route=true runs anyway, for deliberate break-glass work.
+
+- name: "Probe | Tailscale status on the controller"
+  ansible.builtin.command: tailscale status --json
+  register: _probe_ts_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  run_once: true
+
+- name: "Probe | Peers serving the site LAN route"
+  ansible.builtin.set_fact:
+    _probe_route_peers: >-
+      {{ ((_probe_ts_status.stdout | from_json).Peer | default({})).values()
+         | selectattr('PrimaryRoutes', 'defined') | rejectattr('PrimaryRoutes', 'none')
+         | selectattr('PrimaryRoutes', 'contains', lan_subnet)
+         | map(attribute='HostName') | list }}
+  run_once: true
+  when:
+    - _probe_ts_status.rc | default(1) == 0
+    - (_probe_ts_status.stdout | default('') | trim) is match('^\{')
+    - lan_subnet | default('EDIT_BEFORE_USE') != 'EDIT_BEFORE_USE'
+
+- name: "Probe | No Tailscale status on the controller"
+  ansible.builtin.debug:
+    msg: >-
+      Couldn't read `tailscale status --json` here, so the site LAN route
+      check is skipped.
+  run_once: true
+  when: _probe_ts_status.rc | default(1) != 0
+
+- name: "Probe | Stop while the site LAN route is approved"
+  ansible.builtin.fail:
+    msg: >-
+      The site LAN route {{ lan_subnet }} is approved and served by
+      {{ _probe_route_peers | join(', ') }}. It's break-glass only, and with it
+      on SSH to the nodes fails like a refused key. Disable it in the
+      Tailscale admin console (Machines → {{ _probe_route_peers | first }} →
+      Edit route settings), then re-run. For deliberate break-glass work, add
+      -e allow_site_route=true.
+  run_once: true
+  when:
+    - _probe_route_peers | default([]) | length > 0
+    - not (allow_site_route | default(false) | bool)
 
 - name: "Probe | Assert the node's IP is set"
   ansible.builtin.assert:
