@@ -794,20 +794,19 @@
   gather_facts: false
 
   vars:
-    gateway_lan_ip: 192.168.50.240
+    # gateway_lan_ip comes from overrides.yml.
     gateway_test_host: whoami.home.green-tech-hub.com
-    # From home the site LAN is only reachable while laptop-01's subnet route
-    # is approved (docs/K8S_SITE.md § Site LAN). Probe the API on its LAN
-    # IP to tell "route off" from "Gateway broken".
-    _site_probe_ip: "{{ hostvars[groups['k8s_control_plane'][0]]['node_ip'] }}"
 
   tasks:
     - name: "Status | Resolve the test host and fetch it"
       ansible.builtin.shell: |
-        if timeout 3 bash -c '</dev/tcp/{{ _site_probe_ip }}/6443' 2>/dev/null; then
-          echo "site LAN ({{ _site_probe_ip }}:6443): reachable"
+        # From home the Gateway is reached through laptop-01's /32 route
+        # (docs/REMOTE_ACCESS.md § Admin path to auth.home). Probe the port
+        # to tell "no route" from "Gateway broken".
+        if timeout 3 bash -c '</dev/tcp/{{ gateway_lan_ip }}/443' 2>/dev/null; then
+          echo "gateway route ({{ gateway_lan_ip }}:443): reachable"
         else
-          echo "site LAN ({{ _site_probe_ip }}:6443): unreachable"
+          echo "gateway route ({{ gateway_lan_ip }}:443): unreachable"
         fi
         echo "resolves to: $(getent ahostsv4 {{ gateway_test_host }} | awk 'NR==1 {print $1}')"
         echo "https (code, cert verify): $(curl -s -o /dev/null -m 10 -w '%{http_code} %{ssl_verify_result}' https://{{ gateway_test_host }})"
@@ -825,9 +824,12 @@
     - name: "Status | Warn that the site LAN is unreachable"
       ansible.builtin.debug:
         msg: >-
-          WARNING: the site LAN doesn't answer from here, so the Gateway can't either.
-          Approve laptop-01's 192.168.50.0/24 subnet route in the Tailscale console
-          (and disable it again afterwards), then re-run.
+          WARNING: the Gateway ({{ gateway_lan_ip }}:443) doesn't answer from here.
+          Check laptop-01 is up and advertising {{ gateway_lan_ip }}/32, that the
+          route is approved in the Tailscale console (once, by hand), and that
+          Windows accepts routes
+          (docs/REMOTE_ACCESS.md § Admin path to auth.home). No need to approve
+          the site /24.
       when: "'unreachable' in _gateway_client.stdout"
 
     - name: "Status | Warn about the Gateway from the controller"

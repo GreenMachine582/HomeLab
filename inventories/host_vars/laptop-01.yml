@@ -22,7 +22,17 @@ wol_mac: "{{ mac_laptop_01 | default('') }}"
 # Wired only: a second LAN address (Wi-Fi) breaks Cilium's node-to-node trust.
 node_disable_wifi: true
 
-# Site subnet router: lets the home PC reach non-tailnet devices at the site
-# (router UI, fresh nodes). Turn on with tailscale_subnet_router: true in
-# overrides.yml once lan_subnet is the site's and doesn't overlap home.
-tailscale_advertise_routes: "{{ [lan_subnet] if tailscale_subnet_router | default(false) | bool else [] }}"
+# Routes laptop-01 advertises:
+# - gateway_lan_ip/32, always: the admin path to auth.home and the other
+#   *.home names. Approve it once in the Tailscale console (never
+#   auto-approved: see tailscale/policy.hujson.j2); the ACL allows only :443
+#   on it. laptop-01 only routes: rpi-03 holds
+#   the Gateway IP (homelab-cluster l2-announcement-policy.yaml), so the
+#   forwarded traffic never has to reach Cilium's LB on this node.
+# - lan_subnet, with tailscale_subnet_router: true in overrides.yml (once
+#   lan_subnet is the site's and doesn't overlap home): the break-glass path
+#   to non-tailnet devices at the site (router UI, fresh nodes). Advertised
+#   but never auto-approved (docs/K8S_SITE.md § Site LAN).
+tailscale_advertise_routes: >-
+  {{ [gateway_lan_ip ~ '/32']
+     + ([lan_subnet] if tailscale_subnet_router | default(false) | bool else []) }}

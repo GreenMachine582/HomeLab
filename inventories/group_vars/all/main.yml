@@ -13,6 +13,17 @@ github_org: "EDIT_BEFORE_USE"
 # ── Network ───────────────────────────────────────────────────────────────────
 lan_subnet: "EDIT_BEFORE_USE/24"
 
+# The cluster Gateway's LoadBalancer IP on the site LAN (set in overrides.yml).
+# Must match homelab-cluster's gateway.yaml. laptop-01 advertises it to the
+# tailnet as a /32: the admin path to auth.home (docs/REMOTE_ACCESS.md).
+gateway_lan_ip: "EDIT_BEFORE_USE"
+
+# Break-glass: true adds the ACL rule that lets admins reach the whole site
+# LAN through laptop-01's /24 route. Off by default, so the tailnet reaches
+# only the Gateway's :443. Turning it on also needs the /24 route approved in
+# the console; reverse both afterwards (docs/K8S_SITE.md § Site LAN).
+tailscale_site_lan_access: false
+
 # Tailscale's stable CGNAT allocation (RFC 6598) — every tailnet device gets a
 # 100.x.x.x address from this range. Used to scope UFW rules to "Tailscale only"
 # without depending on each node's dynamic tailscale0 interface address.

@@ -109,12 +109,12 @@ It reports:
   - the last kubelet errors;
 - from the control plane: nodes, Cilium nodes, all pods, `cilium status`, and the deployed Cilium Helm values
   (what homelab-cluster's HelmRelease must match), plus the Gateway API state;
-- from the controller (WSL): that `whoami.home.green-tech-hub.com` resolves to the Gateway (`192.168.50.240`)
+- from the controller (WSL): that `whoami.home.green-tech-hub.com` resolves to the Gateway (`gateway_lan_ip`)
   through the Cloudflare `*.home` record, that HTTPS returns 200 with a verified certificate, and that HTTP returns
   the 301 redirect. It warns if any of these fail. The record is set by hand; see homelab-cluster
-  `docs/CLOUDFLARE.md` "Cloudflare setup". It probes the API on laptop-01's LAN IP first. If that's unreachable,
-  laptop-01's subnet route isn't approved (the usual state from home), and the warning says so instead of
-  blaming the Gateway.
+  `docs/CLOUDFLARE.md` "Cloudflare setup". It probes `gateway_lan_ip:443` first. From home that goes over
+  laptop-01's Gateway /32 route; if it's unreachable, the warning points at the route (laptop-01 down, the /32 not
+  approved, or Windows not accepting routes) instead of blaming the Gateway.
 
 With `connectivity_test=true` it also runs `cilium connectivity test` and removes the test namespaces afterwards.
 Its pods only go to nodes labelled `homelab/l7-proxy=supported` (see "Envoy and the Pi 4s" below), and with the

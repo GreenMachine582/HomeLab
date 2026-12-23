@@ -244,9 +244,54 @@ The PC runs **two** Tailscale nodes, and both stay on:
 - **Windows is tagged** so it leaves `autogroup:self`. Untagged, every one of your devices (a stolen laptop included)
   could reach **every** port on Windows: SMB, RDP, dev servers, and later the relay's sshd on 2222. Tagged:
   - your devices reach only `dev_pc_ports` (`group_vars/all/main.yml`, e.g. `[8096]`; empty means nothing);
-  - Windows keeps reaching the nodes (`ssh_port`, 22, 6443) and, when you approve it, the site route. WSL's site
-    LAN traffic also goes out through Windows, since WSL doesn't accept routes.
+  - Windows keeps reaching the nodes (`ssh_port`, 22, 6443), the Gateway's HTTPS
+    ([admin path](#-admin-path-to-authhome)) and, in break-glass, the site route. WSL's site LAN traffic also goes
+    out through Windows, since WSL doesn't accept routes.
 - The policy's `tests` check that SMB (445), RDP (3389) and 2222 stay closed unless you list them.
+
+---
+
+## 🔑 Admin path to auth.home
+
+The Authentik admin UI and API are only on `auth.home.green-tech-hub.com`, and Grafana and the other `*.home` names
+are LAN-only too. Public DNS points `*.home` at the cluster Gateway's LAN IP (`gateway_lan_ip` in `overrides.yml`), and
+the `*.home` certificate covers them. From anywhere, a single-address Tailscale route gets your devices there, without
+opening the site LAN.
+
+**How it works**
+- **Route:** laptop-01 always advertises `gateway_lan_ip/32` (`host_vars/laptop-01.yml`). Approve it **once** in the
+  Tailscale console (Machines → laptop-01 → Edit route settings). The approval stays while laptop-01 advertises it.
+  The policy auto-approves nothing.
+- **ACL:** `autogroup:admin` and `tag:dev-pc` reach `gateway_lan_ip:443` only. The policy `tests` check that :80 on
+  the Gateway, the site router and `tag:homelab` are denied; Tailscale rejects a policy whose tests fail.
+- **Devices:** admin devices need to accept routes. Windows, macOS, iOS and Android do by default. On Linux run
+  `tailscale set --accept-routes`. **Never** accept routes on a device that sits on the site LAN. WSL doesn't accept
+  routes; its traffic goes out through Windows (`tag:dev-pc`).
+- **Two nodes, two jobs:** laptop-01 routes the /32 onto the LAN, and rpi-03 alone answers ARP for the Gateway IP
+  (homelab-cluster `l2-announcement-policy.yaml`). A node shouldn't do both: traffic forwarded in from `tailscale0`
+  would have to reach Cilium's load balancer on that same node.
+
+**What it exposes, and what it doesn't**
+- It changes nothing on the internet side: no new DNS record, tunnel, port or UFW rule. Cloudflare still publishes
+  only `auth.`.
+- The tailnet reaches **one address on one port**: the Envoy Gateway's HTTPS, which the site LAN already sees. Behind
+  it, each service still wants its own login (Authentik, with MFA).
+- Only your admin devices (signed in with MFA, device-approved) and Windows on the PC get it. Other tailnet members
+  and the homelab nodes don't.
+- A subnet route only lets tailnet devices start connections into the LAN. Nothing at the site can start a
+  connection to your devices through it.
+- Compare the site /24: approved, it gives the same devices every port on every site device (router UI, node SSH and
+  kubelet, other people's devices). That's why it stays break-glass ([K8S_SITE.md](./K8S_SITE.md#️-router-ui)).
+
+**Side effects to know**
+- **One source address.** laptop-01 SNATs the routed traffic, so Authentik, Grafana and Envoy see every tailnet visit
+  as coming from laptop-01's LAN IP. Authentik's reputation policy scores per IP (and per username): enough failed
+  logins over the tailnet blocks the whole admin path at once ("Flow does not apply to current user"). Clear the score
+  in Admin → Customization → Reputation scores, or with `ak shell`.
+- **Depends on both nodes.** If laptop-01 is down there's no route (and no control plane). If rpi-03 is down there's
+  no Gateway IP, and no Authentik either (its database is there). For laptop-01, use the RDP PC at the site.
+- **The public host is a separate fix.** An admin session made on `auth.green-tech-hub.com` still reaches the admin
+  API, because the public route serves `/api/v3/`. Denying admin logins there is the next step of this design.
 
 ---
 
