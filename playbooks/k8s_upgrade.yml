@@ -210,6 +210,25 @@
     KUBECONFIG: /etc/kubernetes/admin.conf
 
   tasks:
+    # Pods evicted by the last drain (the data node's, pinned there by their
+    # PVs) are still being recreated when it comes back: give them a few
+    # minutes, so the report lists only pods that are really stuck.
+    - name: "Upgrade | Wait for pods to settle"
+      ansible.builtin.shell: |
+        set -o pipefail
+        kubectl get pods -A --no-headers | awk '$4 != "Running" && $4 != "Completed"' | wc -l
+      args:
+        executable: /bin/bash
+      register: _pods_unsettled
+      until: _pods_unsettled.stdout | trim | int == 0
+      retries: 18
+      delay: 10
+      changed_when: false
+      failed_when: false
+      when:
+        - not ansible_check_mode
+        - groups['k8s'] | map('extract', hostvars) | selectattr('_k8s_upgraded', 'defined') | list | length > 0
+
     - name: "Upgrade | Nodes and unhealthy pods"
       ansible.builtin.shell: |
         kubectl version
@@ -226,6 +245,7 @@
       ansible.builtin.debug:
         msg: >-
           {{ _cluster_after.stdout_lines
-             + ['upgraded: ' ~ (groups['k8s'] | map('extract', hostvars) | selectattr('_k8s_upgraded', 'defined')
+             + ([] if not ansible_check_mode else ['--check: nothing was changed; the versions above are the current ones'])
+             + [('would upgrade: ' if ansible_check_mode else 'upgraded: ') ~ (groups['k8s'] | map('extract', hostvars) | selectattr('_k8s_upgraded', 'defined')
                                 | map(attribute='inventory_hostname') | join(', ') | default('none', true))]
              + ['Next: controller.yml -K --tags client (kubectl on WSL), then cluster_status.yml'] }}
