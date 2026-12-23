@@ -22,6 +22,15 @@ Done when Renovate PRs into main pass their checks without help, and a Kubernete
 - [ ] **(lead)** k8s_upgrade.yml: kubeadm upgrade, control plane first, node by node
 - [ ] **(you)** Merge #57 (Kubernetes 1.36.7), then run k8s_upgrade.yml
 - [ ] **(lead)** Earlier update notice: k8s patch PRs, Tailscale origin, security pending
+
+## Cloudflare and Tailscale admin as code
+
+The Tailscale policy is already code (`tailscale_admin.yml`). The Cloudflare security rules are still made by hand
+in the dashboard (homelab-cluster `docs/CLOUDFLARE.md` › Rules). This phase brings them into git the same way.
+
+Done when the Cloudflare custom and rate limiting rules are applied from git, and the dashboard holds no rule git doesn't
+
+- [ ] **(lead)** cloudflare_admin.yml: Cloudflare security rules from git
 <!-- <<< repo-kit: tasks -->
 
 ## Stage 0 — Done (baseline)
