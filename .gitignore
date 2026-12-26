@@ -17,16 +17,9 @@ inventories/group_vars/all/overrides.yml
 logs/
 *.log
 
-# Misc
-n8n-recovery-codes.txt
-
-# Python (deploy-service)
+# Python (callback_plugins)
 __pycache__/
 *.py[cod]
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
 
 # >>> repo-kit: local
 # Worktree-local links written by `rk wt start --link`

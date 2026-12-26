@@ -7,7 +7,7 @@
 // cilium) are capped with allowedVersions, so only a PR lifting the cap moves
 // them; inside the cap they still wait for Dependency Dashboard approval,
 // except Kubernetes patch releases, whose PR opens straight away (never
-// automerged: k8s_upgrade.yml rolls them out). The legacy stack (compose, deploy-service) isn't scanned: it goes at M8.
+// automerged: k8s_upgrade.yml rolls them out).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", ":dependencyDashboard"],

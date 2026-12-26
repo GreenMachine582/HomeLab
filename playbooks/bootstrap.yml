@@ -2,8 +2,7 @@
 # playbooks/bootstrap.yml
 #
 # Bootstraps Kubernetes nodes (inventories/k8s.yml) from WSL on the main PC.
-# Replaces bootstrap_edge.yml/bootstrap_node.yml for the k8s design: no edge
-# node, no Infisical. Secrets come straight from vault.yml.
+# Secrets come straight from vault.yml.
 #
 #   ansible-playbook playbooks/bootstrap.yml --limit laptop-01
 #

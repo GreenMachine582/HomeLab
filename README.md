@@ -26,7 +26,7 @@ controller toolchain. Everything inside the cluster lives in
 
 **Quick links:** [🏗️ Architecture](#️-architecture) · [🚀 Getting started](#-getting-started) ·
 [📚 Docs](#-docs) · [🗂️ Repo structure](#️-repo-structure) · [🔒 Security](#-security) ·
-[💾 Backups](#-backups) · [🗺️ Roadmap](#️-roadmap) · [🗄️ Legacy stack](#️-legacy-compose-stack-removed-at-m8)
+[💾 Backups](#-backups) · [🗺️ Roadmap](#️-roadmap)
 
 ---
 
@@ -109,6 +109,8 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | 🛡️ | [K8S_BOOTSTRAP.md](./docs/K8S_BOOTSTRAP.md) | Preparing nodes, adding a fresh node at the site |
 | ☸️ | [K8S_CLUSTER.md](./docs/K8S_CLUSTER.md) | Building the cluster, Flux, etcd backups and restore, troubleshooting |
 | 🏞️ | [K8S_SITE.md](./docs/K8S_SITE.md) | The remote site: access paths, site LAN, router UI, power and wake-up, break-glass, one-time setup, moving to another site |
+| 🏠 | [NETWORK.md](./docs/NETWORK.md) · [NODES.md](./NODES.md) | Node addresses, Tailscale ACLs and key rotation; the four nodes at a glance |
+| 🩺 | [TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | SSH, Ansible and Tailscale problems |
 | 💻 | [REMOTE_ACCESS.md](./docs/REMOTE_ACCESS.md) | SSH from your laptop into WSL on the main PC: tailnet-only, SSH key + TOTP |
 | 🤝 | [CONTRIBUTING.md](./CONTRIBUTING.md) | Branches, signed commits, Conventional Commits, Ansible style |
 | 🧩 | [homelab-cluster docs](https://github.com/GreenMachine582/homelab-cluster/tree/main/docs) | Adding a service, secrets, M4 plan + Cloudflare setup |
@@ -195,55 +197,4 @@ Restore steps: [K8S_CLUSTER.md › etcd backups](./docs/K8S_CLUSTER.md#-etcd-bac
 | M5.5 | Public playground behind Authentik: network policies, public listener, invite-only sign-up, hardening | ⏳ Next |
 | M6 | BottleBot, GreenTechHub (multi-arch GHCR builds) | ⏳ |
 | M7 | Jellyfin and the rest | ⏳ |
-| M8 | Cutover from Compose (legacy deleted here), full DR rebuild test | ⏳ |
-
----
-
-## 🗄️ Legacy Compose stack (removed at M8)
-
-> [!WARNING]
-> Everything below describes the Docker Compose era: homelab-edge, Infisical, deploy-service and the
-> polyrepo split. None of it runs on the Kubernetes nodes, and it's all deleted at the M8 cutover. Don't extend
-> it.
-
-<details>
-<summary>Legacy architecture, files and docs</summary>
-
-**Nodes (legacy names):** `homelab-edge` (edge, DNS, Ansible control), `homelab-observe` (monitoring),
-`homelab-data-01`, `homelab-svc-01`, `homelab-svc-02`. Details are in [NODES.md](./NODES.md), and status in
-[TODO.md](./TODO.md).
-
-**Deployment phases:**
-
-```
-Phase 1:  PC ────────────────► homelab-edge        (bootstrap from PC, one-time)
-Phase 2:  homelab-edge ──────► itself              (edge self-deploys its services)
-Phase 3:  homelab-edge ──────► other nodes         (edge deploys observe + svc nodes)
-Phase 4:  GitHub push ──► n8n/Camunda ──► edge     (automated deploys via automation endpoint)
-```
-
-**Legacy files:**
-- Inventories: `inventories/bootstrap.ini`, `inventories/prod.yml`, `topology.yml`, `group_vars/{edge,observe,data}.yml`.
-- Playbooks: `bootstrap_edge.yml`, `bootstrap_node.yml`, `deploy_edge.yml`, `apply_firewall.yml`,
-  `resolve_node_ips.yml`, `backup.yml`, `rollback.yml`, `healthcheck.yml`.
-- Roles: `docker`, `docker_compose`, `fail2ban`, `unbound`, `alloy`, `infisical`.
-- Other: `docker-compose.edge.yml`, `docker-compose.svc01.yml`, `deploy-service/`, `services.yml`,
-  `scripts/deploy.sh`, `.github/workflows/deploy.yml`.
-
-**Legacy docs:**
-- [BOOTSTRAP.md](./BOOTSTRAP.md): Phases 1–4
-- [docs/NETWORK.md](./docs/NETWORK.md)
-- [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md)
-- [docs/repo_split_brief.md](./docs/repo_split_brief.md): the polyrepo design
-- [docs/consolidated_brief.md](./docs/consolidated_brief.md)
-- [docs/topology_data_brief.md](./docs/topology_data_brief.md)
-
-**Polyrepo split (frozen at M0):**
-- `homelab-edge-services` was live.
-- `homelab-observe-services`, `camunda-platform` and `n8n-automation` were extracted.
-- `authentik-sso` was in progress.
-- `discord-gateway` was dropped.
-
-Their services move into homelab-cluster in M5–M7.
-
-</details>
+| M8 | Full DR rebuild test (the Compose stack is gone from this repo) | ⏳ |
