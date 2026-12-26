@@ -94,13 +94,26 @@ cilium_cli_version: "v0.20.3"
 flux_version: "2.10.2"
 # renovate: datasource=github-releases depName=getsops/sops extractVersion=^v(?<version>.+)$
 sops_version: "3.13.3"
+# age from its GitHub release, not apt: 1.4 is the first whose age-keygen
+# makes post-quantum keys by default. No checksums file is published; the
+# sums are GitHub's asset digests, checked (and on a Renovate PR filled in)
+# by .github/workflows/cloudflared-sums.yml.
+# renovate: datasource=github-releases depName=FiloSottile/age extractVersion=^v(?<version>.+)$
+age_version: "1.4.0"
+age_sha256:
+  amd64: 63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd
+  arm64: 2d6f8a8c3eb30f365103993601a71fce71e57eeccf6a4c43c42192f899eab436
 flux_repo_url: https://github.com/GreenMachine582/homelab-cluster
 flux_branch: main
 flux_path: clusters/prod
-# Holds the cluster's SOPS private key; its public key must be the recipient
-# in homelab-cluster's .sops.yaml.
-sops_age_key_file: "{{ lookup('env', 'HOME') }}/.config/sops/age/keys.txt"
-sops_age_recipient: age19k96we2u9cytex9zru4r0yaskqc88aryvh2mw5d7m2etjqschevqgyvrs5
+# The age keys Flux decrypts with, and nothing else: flux_bootstrap.yml
+# uploads this whole file into the cluster. Your own key stays in
+# ~/.config/sops/age/keys.txt (what sops reads), never in this file.
+# flux_age_recipients must be exactly the file's public keys; during a key
+# change it lists the old and the new one.
+flux_age_key_file: "{{ lookup('env', 'HOME') }}/.config/sops/age/flux.agekey"
+flux_age_recipients:
+  - age19k96we2u9cytex9zru4r0yaskqc88aryvh2mw5d7m2etjqschevqgyvrs5
 
 # cloudflared CLI on the controller (M4), for the locally managed tunnel:
 # tunnel login/create/route dns. Keep the same version as the image in

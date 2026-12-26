@@ -10,7 +10,7 @@
 #
 # Installs: sshpass (first password-based bootstrap), the Ansible
 # collections, kubectl, cilium-cli and flux at the cluster's versions, sops
-# and age (homelab-cluster secrets), cloudflared (the tunnel), the k8s-api
+# and age (homelab-cluster secrets, pinned releases), cloudflared (the tunnel), the k8s-api
 # hosts entry, KUBECONFIG=~/.kube/homelab.conf in ~/.bashrc, and an SSH
 # config so `ssh rpi-03` logs in as admin (--tags ssh_config).
 # See docs/K8S_CLUSTER.md.
@@ -40,6 +40,8 @@
     cilium_cli_version: "{{ hostvars[_cp]['cilium_cli_version'] }}"
     flux_version: "{{ hostvars[_cp]['flux_version'] }}"
     sops_version: "{{ hostvars[_cp]['sops_version'] }}"
+    age_version: "{{ hostvars[_cp]['age_version'] }}"
+    age_sha256: "{{ hostvars[_cp]['age_sha256'] }}"
     cloudflared_version: "{{ hostvars[_cp]['cloudflared_version'] }}"
     cloudflared_sha256: "{{ hostvars[_cp]['cloudflared_sha256'] }}"
 
