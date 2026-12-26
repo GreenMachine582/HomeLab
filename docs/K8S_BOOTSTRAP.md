@@ -23,7 +23,7 @@ Everything runs from **WSL on the main PC**, in the `~/homelab` clone. It's the 
 | `rpi-02`       | Worker, Pi 4 8 GB, Argon ONE V2 | Raspberry Pi OS Lite (trixie) | `admin` | Joined 15 Oct        |
 
 Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_control_plane`, `k8s_workers`, plus
-`k8s_data` for the database node. They're deliberately not called `data`/`svc`, so the legacy group vars never apply.
+`k8s_data` for the database node. They're deliberately not called `data`/`svc`.
 
 ---
 
@@ -50,8 +50,6 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
    - `vault_tailscale_oauth_client_id` / `_secret`: OAuth client with Auth Keys (write) and Devices (read), tag
      `tag:homelab`
    - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications
-
-   `vault_deploy_ssh_pubkey` isn't used by k8s nodes.
 4. **Install user**: the playbook first logs in as `bootstrap_user` (default `admin`) with a password and needs `sudo`.
    - If you created a different user, set `bootstrap_user` in `host_vars/<node>.yml`.
    - **Root** (`bootstrap_user: root`, used by laptop-01): Debian refuses root password logins over SSH by default.

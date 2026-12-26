@@ -384,7 +384,6 @@
         - name: "Controller | Login alerts"
           vars:
             notify_host: dev-wsl
-            notify_ntfy_url: ""
             notify_script_dir: /usr/local/lib/homelab/notify
             _notify_tpl: "{{ playbook_dir }}/../roles/base_hardening/templates/notify"
           block:

@@ -29,20 +29,6 @@ tailscale_site_lan_access: false
 # without depending on each node's dynamic tailscale0 interface address.
 tailscale_cgnat_range: "100.64.0.0/10"
 
-ip_edge:    "EDIT_BEFORE_USE"
-ip_observe: "EDIT_BEFORE_USE"
-ip_data_01: "EDIT_BEFORE_USE"
-ip_svc_01:  "EDIT_BEFORE_USE"
-ip_svc_02:  "EDIT_BEFORE_USE"
-ip_svc_03:  "EDIT_BEFORE_USE"
-
-tailscale_ip_edge:    "EDIT_BEFORE_USE"
-tailscale_ip_observe: "EDIT_BEFORE_USE"
-tailscale_ip_data_01: "EDIT_BEFORE_USE"
-tailscale_ip_svc_01:  "EDIT_BEFORE_USE"
-tailscale_ip_svc_02:  "EDIT_BEFORE_USE"
-tailscale_ip_svc_03:  "EDIT_BEFORE_USE"
-
 tailscale_tailnet: "EDIT_BEFORE_USE"   # short tailnet name, e.g. mango-beaver (Tailscale admin console → DNS)
 
 # The only WSL user sshd lets in from your laptop (controller.yml --tags
@@ -75,18 +61,10 @@ homelab_users:
     sudo_passwordless: false
 
   - name: homelab
-    groups: docker
+    groups: ""
     shell: /bin/bash
     ssh_key: "{{ vault_homelab_ssh_pubkey }}"
     sudo_passwordless: true
-
-  - name: deploy
-    groups: ""
-    shell: /bin/bash
-    ssh_key: "{{ vault_deploy_ssh_pubkey }}"
-    sudo_passwordless: false
-    sudo_commands:
-      - "{{ homelab_repo_path }}/scripts/deploy.sh"
 
 # ── SSH hardening ─────────────────────────────────────────────────────────────
 ssh_permit_root_login: "no"
@@ -113,27 +91,13 @@ base_packages:
 unattended_upgrades_enabled: true
 unattended_upgrades_auto_reboot: false
 
-# ── Docker ────────────────────────────────────────────────────────────────────
-docker_data_dir: /var/lib/docker
-docker_log_driver: json-file
-docker_log_max_size: "10m"
-docker_log_max_file: "3"
-
-# ── Observability agents ──────────────────────────────────────────────────────
+# ── Observability ──────────────────────────────────────────────────────
 node_exporter_port: 9100
-alloy_loki_endpoint: "http://{{ ip_observe }}:3100/loki/api/v1/push"
 
 # ── Notifications ────────────────────────────────────────────────────────────
-# Primary:  curl → self-hosted ntfy on homelab-observe
-# Fallback: curl → Discord webhook (fires only if ntfy returns non-2xx or times out)
+# Discord webhook (roles/base_hardening notify scripts).
 notify_script_dir: /usr/local/lib/homelab/notify
-notify_ntfy_url: "http://homelab-observe:8085/homelab"
 notify_discord_webhook: "{{ vault_discord_alerts_webhook }}"
 
 # ── Tailscale (common) ───────────────────────────────────────────────────────
 # Auth keys are minted at deploy time via the OAuth client — no static key stored.
-
-# ── Ansible repo path (on edge node) ─────────────────────────────────────────
-homelab_repo_path: /opt/homelab
-homelab_repo_url: "git@github.com:{{ github_org }}/homelab.git"
-homelab_repo_branch: main
