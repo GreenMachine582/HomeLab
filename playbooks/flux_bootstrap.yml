@@ -2,7 +2,7 @@
 # playbooks/flux_bootstrap.yml
 #
 # Installs Flux from the manifests committed to homelab-cluster
-# (clusters/prod/flux-system) and gives it the SOPS age key. Flux then
+# (clusters/prod/flux-system) and gives it its SOPS age keys. Flux then
 # syncs clusters/prod from main. Runs on the controller (WSL):
 #
 #   ansible-playbook playbooks/flux_bootstrap.yml
@@ -10,8 +10,10 @@
 # Safe to re-run, and the recovery step if Flux is broken or deleted. Not
 # `flux bootstrap github`: the repo is public (no deploy key or token needed)
 # and main only takes signed commits through PRs, so the manifests arrive by
-# PR like everything else. Needs controller.yml (flux, age) and the age key
-# at sops_age_key_file. See docs/K8S_CLUSTER.md.
+# PR like everything else. Needs controller.yml (flux, age) and Flux's keys
+# at flux_age_key_file. That file is uploaded whole, so it must hold exactly
+# the keys in flux_age_recipients; any other key (yours, the recovery key)
+# stops the play before anything reaches the cluster. See docs/K8S_CLUSTER.md.
 
 - name: "Flux | Install from homelab-cluster"
   hosts: localhost
@@ -26,39 +28,50 @@
     _repo_url: "{{ hostvars[_cp]['flux_repo_url'] }}"
     _branch: "{{ hostvars[_cp]['flux_branch'] }}"
     _path: "{{ hostvars[_cp]['flux_path'] }}"
-    _key_file: "{{ hostvars[_cp]['sops_age_key_file'] }}"
-    _recipient: "{{ hostvars[_cp]['sops_age_recipient'] }}"
+    _key_file: "{{ hostvars[_cp]['flux_age_key_file'] }}"
+    _recipients: "{{ hostvars[_cp]['flux_age_recipients'] }}"
     _raw: "{{ _repo_url | replace('https://github.com/', 'https://raw.githubusercontent.com/') }}/{{ _branch }}/{{ _path }}/flux-system"
 
   environment:
     KUBECONFIG: "{{ lookup('env', 'HOME') }}/.kube/homelab.conf"
 
   tasks:
-    # ── The age key ───────────────────────────────────────────────────────────
-    - name: "Flux | Find the age key"
+    # ── Flux's age keys ───────────────────────────────────────────────────────
+    - name: "Flux | Find the key file"
       ansible.builtin.stat:
         path: "{{ _key_file }}"
       register: _key
 
-    - name: "Flux | Fail without the age key"
+    - name: "Flux | Fail without the key file"
       ansible.builtin.fail:
         msg: >-
-          No age key at {{ _key_file }}. Restore it from an offline copy
-          (mode 0600), then re-run.
+          No Flux key file at {{ _key_file }}. Restore it from an offline copy
+          (mode 0600), then re-run. Don't point this at keys.txt: the whole
+          file goes into the cluster.
       when: not _key.stat.exists
 
-    - name: "Flux | Read the key's public half"
+    - name: "Flux | Check the file is private"
+      ansible.builtin.assert:
+        that: _key.stat.mode == '0600'
+        fail_msg: "{{ _key_file }} is mode {{ _key.stat.mode }}; run chmod 600 on it."
+        quiet: true
+
+    # One public key per identity in the file.
+    - name: "Flux | Read the keys' public halves"
       ansible.builtin.command:
         argv: [age-keygen, -y, "{{ _key_file }}"]
       register: _pub
       changed_when: false
 
-    - name: "Flux | Check it is the key in .sops.yaml"
+    - name: "Flux | Check the file holds exactly Flux's keys"
       ansible.builtin.assert:
-        that: _recipient in _pub.stdout_lines
+        that:
+          - _pub.stdout_lines | difference(_recipients) | length == 0
+          - _recipients | difference(_pub.stdout_lines) | length == 0
         fail_msg: >-
-          {{ _key_file }} holds {{ _pub.stdout_lines }}, but homelab-cluster
-          encrypts to {{ _recipient }}. Flux couldn't decrypt anything.
+          {{ _key_file }} must hold exactly flux_age_recipients.
+          Not allowed (remove from the file): {{ _pub.stdout_lines | difference(_recipients) }}.
+          Missing (Flux couldn't decrypt files encrypted to them): {{ _recipients | difference(_pub.stdout_lines) }}.
         quiet: true
 
     # ── Namespace and SOPS secret ─────────────────────────────────────────────

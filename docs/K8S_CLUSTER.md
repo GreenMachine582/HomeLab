@@ -197,12 +197,24 @@ flux get kustomizations
 ```
 
 `flux_bootstrap.yml`:
-1. Checks that `~/.config/sops/age/keys.txt` holds the key `.sops.yaml` encrypts to (`sops_age_recipient`).
-2. Creates the `sops-age` secret in `flux-system`.
+1. Checks that `~/.config/sops/age/flux.agekey` (`flux_age_key_file`, mode 0600) holds exactly the keys in
+   `flux_age_recipients`, and no others. The whole file is uploaded, so your own key must never be in it.
+2. Creates the `sops-age` secret in `flux-system` from that file.
 3. Applies `gotk-components.yaml` and then `gotk-sync.yaml` from `main`.
 4. Waits until the `flux-system` and `apps` Kustomizations are Ready.
 
 Re-running it is also the recovery step when Flux is broken or was deleted.
+
+**Flux's key file.** Flux's keys live in their own file, apart from `~/.config/sops/age/keys.txt`, which is what
+`sops` reads for you. Moving from the older single-file setup is a one-time step in WSL:
+
+```bash
+cd ~/.config/sops/age
+age-keygen -y keys.txt        # must print only the cluster key in flux_age_recipients
+cp keys.txt flux.agekey && chmod 600 flux.agekey
+```
+
+Neither file goes in git. Back up `flux.agekey` offline, as for `keys.txt`.
 
 **Status:** M3 done (20 Oct 2026).
 - Flux v2.9.6 runs everything from homelab-cluster `main`, Cilium included.
