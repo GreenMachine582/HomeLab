@@ -242,8 +242,8 @@ None of them goes in git.
   anything other than `flux_age_recipients`.
 - **Backups:** the recovery key, plus a copy of `keys.txt` and `flux.agekey` encrypted to the recovery key, sit in two
   places, one off-site (a cloud folder and a USB stick). Make a new encrypted copy whenever either file changes.
-- The old classical key (`age19k96…`) stays in `keys.txt`, `flux.agekey` and `flux_age_recipients` only until the
-  change below is finished.
+- The original classical key (X25519, `age19k96…`) was retired on 26 Dec 2026, when everything moved to these keys.
+  Its old ciphertext is still in git history, which is why the secret values themselves get replaced as well.
 
 **Changing Flux's key** (also how the post-quantum move runs):
 1. HomeLab PR: add the new public key to `flux_age_recipients`, next to the old one.
