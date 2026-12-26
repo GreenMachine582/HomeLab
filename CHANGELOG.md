@@ -1,5 +1,32 @@
 # Changelog
 
+## [1.1.0](https://github.com/GreenMachine582/HomeLab/compare/v1.0.0...v1.1.0) (2026-12-26)
+
+
+### Features
+
+* **controller:** pin age 1.4 and give Flux its own key file ([744c496](https://github.com/GreenMachine582/HomeLab/commit/744c496096fc29815e0c2bb58767cff424c31d83))
+* **controller:** pin age 1.4 and give Flux its own key file ([30ae4c9](https://github.com/GreenMachine582/HomeLab/commit/30ae4c9a42b7ddab52eff2f018c43a08fd115240))
+* **flux:** add the post-quantum Flux key next to the old one ([52b5247](https://github.com/GreenMachine582/HomeLab/commit/52b524717de563d08e590a7760c3b8fe0659ab79))
+* **flux:** add the post-quantum Flux key next to the old one ([a065bf0](https://github.com/GreenMachine582/HomeLab/commit/a065bf0c937d0cbc00bfd256e2e40158c071606b))
+* **k8s:** monthly_patch.sh records the month as done for the reminder ([bebcdab](https://github.com/GreenMachine582/HomeLab/commit/bebcdab957ef96cee5f70d747c4cdbfd879ce9c1))
+* **k8s:** monthly_patch.sh records the month as done for the reminder ([323b1f4](https://github.com/GreenMachine582/HomeLab/commit/323b1f42508b7145702470e11357b8fd27cd8a39))
+* **tailscale:** reach *.home over a Gateway-only /32 route ([be8c17f](https://github.com/GreenMachine582/HomeLab/commit/be8c17fd96ba8f646938b86cd02dfe0ffbc2bb25))
+* **tailscale:** reach *.home over a Gateway-only /32 route ([2ae4efd](https://github.com/GreenMachine582/HomeLab/commit/2ae4efd09888407f68ba11eb0a9e593bb8f1a96f))
+
+
+### Bug Fixes
+
+* **bootstrap:** probe treats a node as fresh only when sshd refuses the key ([915bdd9](https://github.com/GreenMachine582/HomeLab/commit/915bdd94718a141222698527ff60343f64606e56))
+* **bootstrap:** probe treats a node as fresh only when sshd refuses the key ([e319ea2](https://github.com/GreenMachine582/HomeLab/commit/e319ea2604a1fd0a50a9baaaa38840ef62af1c31))
+* **probe:** stop while laptop-01's site LAN route is approved ([73766be](https://github.com/GreenMachine582/HomeLab/commit/73766bedadb28bd7048afe9cd0f6cf9a07755698))
+* **probe:** stop while laptop-01's site LAN route is approved ([f9505ef](https://github.com/GreenMachine582/HomeLab/commit/f9505ef5bab1b6e224ccf6a98128dcba92dba316))
+
+
+### Build
+
+* **controller:** install python3-passlib for password_hash ([166c498](https://github.com/GreenMachine582/HomeLab/commit/166c49886bbc9859088aa99f0d2148cec9d0a877))
+
 ## 1.0.0 (2026-12-23)
 
 
