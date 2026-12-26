@@ -29,14 +29,7 @@ notify() {
     local user="$1" from="$2" fp="$3" time="$4"
     local msg="$user logged in to $HOST from $from${fp:+, key $fp}, at $time"
 
-{% if notify_ntfy_url %}
     curl -sf \
-      -H "Title: SSH login on $HOST" \
-      -H "Priority: high" \
-      -H "Tags: key" \
-      -d "$msg" \
-      "{{ notify_ntfy_url }}" > /dev/null \
-    || {% endif %}curl -sf \
       -H "Content-Type: application/json" \
       --data-raw "{\"content\": \"🔑 [SSH Login] $msg\"}" \
       "{{ notify_discord_webhook }}" > /dev/null \

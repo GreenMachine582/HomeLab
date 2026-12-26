@@ -126,8 +126,7 @@
       A Tailscale device named '{{ item.hostname }}' already exists in the tailnet
       (id={{ item.id }}, lastSeen={{ item.lastSeen }}). Minting a new identity now
       would silently register a second device and Tailscale would rename this one
-      to '{{ inventory_hostname }}-1' -- this is exactly how homelab-observe ended
-      up with an orphaned offline duplicate. Delete the stale device at
+      to '{{ inventory_hostname }}-1' -- this leaves an orphaned offline duplicate. Delete the stale device at
       https://login.tailscale.com/admin/machines, then re-run this play.
   loop: "{{ (ts_devices_result.json.devices | default([])) if _ts_join else [] }}"
   loop_control:
