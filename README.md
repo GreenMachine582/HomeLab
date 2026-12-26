@@ -177,7 +177,7 @@ HomeLab/
 | Postgres | homelab-cluster `pg-dump` CronJob, daily, keeps 7 | rpi-03 `/mnt/nvme/k8s/postgres-dumps` (M5) |
 | Postgres off-site | `pg_dump_fetch.yml` (weekly, and before risky changes) | `~/homelab-backups/postgres` at home |
 | Backup target | `backup_drive.yml`: etcd + PKI copied by the snapshot script, Postgres by the `pg-dump-offnode` CronJob, keeps 30 of each | rpi-02 `/mnt/backup` (USB HDD, NFS) |
-| age key, break-glass CA | Offline copies | Two places, one off-site |
+| age keys, break-glass CA | Recovery key passphrase-encrypted, working keys encrypted to it ([K8S_CLUSTER.md › Age keys](./docs/K8S_CLUSTER.md#️-age-keys)) | Two places, one off-site |
 
 Restore steps: [K8S_CLUSTER.md › etcd backups](./docs/K8S_CLUSTER.md#-etcd-backups). The drive:
 [K8S_CLUSTER.md › Backup drive](./docs/K8S_CLUSTER.md#️-backup-drive-m4).
