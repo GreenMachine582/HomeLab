@@ -49,7 +49,10 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
      node bootstrapped as root; a password set at install or by hand is kept.
    - `vault_tailscale_oauth_client_id` / `_secret`: OAuth client with Auth Keys (write) and Devices (read), tag
      `tag:homelab`
-   - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications
+   - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications. To split them across Discord channels,
+     set `notify_discord_webhook_node_activity` (boots, shutdowns, Ansible runs), `notify_discord_webhook_security`
+     (SSH logins) and `notify_discord_webhook_backups_power` (etcd backup failures, power, Wake-on-LAN) to other
+     webhook URLs in `overrides.yml` or the vault. Each defaults to `notify_discord_webhook`.
 4. **Install user**: the playbook first logs in as `bootstrap_user` (default `admin`) with a password and needs `sudo`.
    - If you created a different user, set `bootstrap_user` in `host_vars/<node>.yml`.
    - **Root** (`bootstrap_user: root`, used by laptop-01): Debian refuses root password logins over SSH by default.

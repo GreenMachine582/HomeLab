@@ -20,7 +20,7 @@ notify() {
     curl -sf --max-time 10 \
         -H "Content-Type: application/json" \
         --data-raw "{\"content\": \"$1\"}" \
-        "{{ notify_discord_webhook }}" > /dev/null || true
+        "{{ notify_discord_webhook_backups_power }}" > /dev/null || true
 }
 trap 'notify "❌ [etcd] Snapshot on $HOST failed at line $LINENO ($(date "+%Y-%m-%d %H:%M:%S")); see journalctl -u homelab-etcd-snapshot"' ERR
 

@@ -99,5 +99,17 @@ node_exporter_port: 9100
 notify_script_dir: /usr/local/lib/homelab/notify
 notify_discord_webhook: "{{ vault_discord_alerts_webhook }}"
 
+# One webhook per Discord channel. Each defaults to notify_discord_webhook, so
+# nothing changes until one is set (in overrides.yml or the vault) to a
+# different channel's webhook URL.
+#   node_activity: boots and shutdowns (base_hardening), and Ansible runs
+#                  (bootstrap.yml, and run_notify.py via controller.yml)
+#   security:      SSH logins (base_hardening on-ssh-success)
+#   backups_power: etcd snapshot failures (etcd_backup), power loss and
+#                  restore (laptop_power), Wake-on-LAN results (wake_on_lan)
+notify_discord_webhook_node_activity: "{{ notify_discord_webhook }}"
+notify_discord_webhook_security: "{{ notify_discord_webhook }}"
+notify_discord_webhook_backups_power: "{{ notify_discord_webhook }}"
+
 # ── Tailscale (common) ───────────────────────────────────────────────────────
 # Auth keys are minted at deploy time via the OAuth client — no static key stored.
