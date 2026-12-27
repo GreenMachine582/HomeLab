@@ -141,7 +141,7 @@
 
         - name: "Controller | Run summary webhook"
           ansible.builtin.copy:
-            content: "{{ notify_discord_webhook_node_activity }}\n"
+            content: "{{ notify_discord_webhook_ansible }}\n"
             dest: "{{ _run_notify_dir }}/run-notify.webhook"
             mode: "0600"
           no_log: true

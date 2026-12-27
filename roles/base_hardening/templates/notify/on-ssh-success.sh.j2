@@ -32,7 +32,7 @@ notify() {
     curl -sf \
       -H "Content-Type: application/json" \
       --data-raw "{\"content\": \"🔑 [SSH Login] $msg\"}" \
-      "{{ notify_discord_webhook_security }}" > /dev/null \
+      "{{ notify_discord_webhook_ssh_logins }}" > /dev/null \
     || logger -t on-ssh-success "login alert not posted: $msg" || true
 }
 

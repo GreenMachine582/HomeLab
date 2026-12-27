@@ -142,7 +142,7 @@
   post_tasks:
     - name: "Notify | Discord, bootstrap complete"
       ansible.builtin.uri:
-        url: "{{ notify_discord_webhook_node_activity }}"
+        url: "{{ notify_discord_webhook_bootstrap }}"
         method: POST
         body_format: json
         body:

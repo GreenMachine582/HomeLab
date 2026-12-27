@@ -29,7 +29,7 @@ notify() {
         curl -sf --max-time 10 \
           -H "Content-Type: application/json" \
           --data-raw "{\"content\": \"$1\"}" \
-          "{{ notify_discord_webhook_backups_power }}" > /dev/null && return 0
+          "{{ notify_discord_webhook_wol }}" > /dev/null && return 0
         sleep 5
     done
 }
