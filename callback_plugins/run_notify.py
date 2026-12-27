@@ -100,7 +100,7 @@ class CallbackModule(CallbackBase):
         content = f"{head} {', '.join(parts)} ({', '.join(extras)})"[:1900]
         request = urllib.request.Request(
             url,
-            data=json.dumps({"content": content}).encode(),
+            data=json.dumps({"content": content, "allowed_mentions": {"parse": []}}).encode(),
             headers={"Content-Type": "application/json", "User-Agent": "homelab-run-notify"},
         )
         try:
