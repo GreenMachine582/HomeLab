@@ -1,0 +1,13 @@
+# Optional local hooks: `pip install pre-commit && pre-commit install`.
+# CI runs the same check (secrets-guard), so skipping this only moves the
+# failure to the PR.
+repos:
+  - repo: local
+    hooks:
+      - id: secrets-guard
+        name: secrets-guard (SOPS post-quantum, no private keys, vault.yml encrypted)
+        entry: python scripts/secrets-guard.py
+        language: python
+        additional_dependencies: [pyyaml==6.0.3]
+        pass_filenames: false
+        always_run: true
