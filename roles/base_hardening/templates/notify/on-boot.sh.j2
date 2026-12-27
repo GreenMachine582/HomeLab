@@ -16,5 +16,5 @@ MSG="$HOST booted at $TIME"
 
 curl -sf \
   -H "Content-Type: application/json" \
-  --data-raw "{\"content\": \"✅ [Boot] $MSG\"}" \
+  --data-raw "{\"content\": \"✅ [Boot] $MSG\", \"allowed_mentions\": {\"parse\": []}}" \
   "{{ notify_discord_webhook_node_activity }}" > /dev/null || true

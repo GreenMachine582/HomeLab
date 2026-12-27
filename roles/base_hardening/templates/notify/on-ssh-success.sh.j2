@@ -25,13 +25,24 @@ machine_of() {
     esac
 }
 
+# The username in the log line is attacker-chosen text. Escape it for JSON, and
+# strip control characters, so it can neither break out of the string nor add
+# fields to the payload.
+json_escape() {
+    local bs='\' s="$1"
+    s="${s//"$bs"/"$bs$bs"}"
+    s="${s//\"/$bs\"}"
+    printf '%s' "${s//[[:cntrl:]]/ }"
+}
+
 notify() {
     local user="$1" from="$2" fp="$3" time="$4"
     local msg="$user logged in to $HOST from $from${fp:+, key $fp}, at $time"
 
+    # allowed_mentions.parse is empty: no @everyone, @here or role ping, whatever the text says.
     curl -sf \
       -H "Content-Type: application/json" \
-      --data-raw "{\"content\": \"🔑 [SSH Login] $msg\"}" \
+      --data-raw "{\"content\": \"🔑 [SSH Login] $(json_escape "$msg")\", \"allowed_mentions\": {\"parse\": []}}" \
       "{{ notify_discord_webhook_security }}" > /dev/null \
     || logger -t on-ssh-success "login alert not posted: $msg" || true
 }

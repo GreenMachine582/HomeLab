@@ -9,5 +9,5 @@ MSG="$HOST is shutting down at $TIME"
 
 curl -sf \
   -H "Content-Type: application/json" \
-  --data-raw "{\"content\": \"⚠️ [Shutdown] $MSG\"}" \
+  --data-raw "{\"content\": \"⚠️ [Shutdown] $MSG\", \"allowed_mentions\": {\"parse\": []}}" \
   "{{ notify_discord_webhook_node_activity }}" > /dev/null || true
