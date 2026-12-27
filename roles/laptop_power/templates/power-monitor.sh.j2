@@ -29,14 +29,38 @@ stamp() { date "+%Y-%m-%d %H:%M:%S"; }
 
 # The site router is probably down too, so retry in the background until it
 # gets through. The message carries the event time, not the delivery time.
+# The retry is bounded: a 4xx other than 429 (a deleted or invalid webhook)
+# will never succeed, so it stops at once. Anything else backs off from 15 s,
+# doubling up to 10 min, and gives up after 2 h. Outcomes go to the journal.
+NOTIFY_GIVE_UP_AFTER=7200
+NOTIFY_MAX_DELAY=600
+
 notify() {
     local msg="$1"
     (
-        until curl -sf --max-time 10 \
-            -H "Content-Type: application/json" \
-            --data-raw "{\"content\": \"$msg\"}" \
-            "{{ notify_discord_webhook_site_power }}" > /dev/null; do
-            sleep 15
+        local delay=15 attempt=0 code
+        local deadline=$(( SECONDS + NOTIFY_GIVE_UP_AFTER ))
+        while :; do
+            attempt=$(( attempt + 1 ))
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+                -H "Content-Type: application/json" \
+                --data-raw "{\"content\": \"$msg\", \"allowed_mentions\": {\"parse\": []}}" \
+                "{{ notify_discord_webhook_site_power }}")" || code=000
+            case "$code" in
+                2??) exit 0 ;;
+                429) ;;
+                4??)
+                    logger -t power-monitor "Discord rejected the post (HTTP $code), not retrying: $msg"
+                    exit 1
+                    ;;
+            esac
+            if (( SECONDS + delay > deadline )); then
+                logger -t power-monitor "Discord post not delivered after $attempt attempts (last HTTP $code), giving up: $msg"
+                exit 1
+            fi
+            logger -t power-monitor "Discord post failed (HTTP $code, attempt $attempt), retrying in ${delay}s"
+            sleep "$delay"
+            delay=$(( delay * 2 > NOTIFY_MAX_DELAY ? NOTIFY_MAX_DELAY : delay * 2 ))
         done
     ) &
 }

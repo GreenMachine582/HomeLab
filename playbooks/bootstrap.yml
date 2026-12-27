@@ -147,6 +147,8 @@
         body_format: json
         body:
           content: "✅ [Bootstrap] {{ inventory_hostname }} bootstrap.yml finished."
+          allowed_mentions:
+            parse: []
         status_code: 204
       become: false
       ignore_errors: true
