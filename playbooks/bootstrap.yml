@@ -142,11 +142,13 @@
   post_tasks:
     - name: "Notify | Discord, bootstrap complete"
       ansible.builtin.uri:
-        url: "{{ notify_discord_webhook }}"
+        url: "{{ notify_discord_webhook_bootstrap }}"
         method: POST
         body_format: json
         body:
           content: "✅ [Bootstrap] {{ inventory_hostname }} bootstrap.yml finished."
+          allowed_mentions:
+            parse: []
         status_code: 204
       become: false
       ignore_errors: true

@@ -28,8 +28,8 @@ notify() {
     for _i in $(seq 1 12); do
         curl -sf --max-time 10 \
           -H "Content-Type: application/json" \
-          --data-raw "{\"content\": \"$1\"}" \
-          "{{ notify_discord_webhook }}" > /dev/null && return 0
+          --data-raw "{\"content\": \"$1\", \"allowed_mentions\": {\"parse\": []}}" \
+          "{{ notify_discord_webhook_wol }}" > /dev/null && return 0
         sleep 5
     done
 }
