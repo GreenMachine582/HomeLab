@@ -209,7 +209,7 @@ Re-running it is also the recovery step when Flux is broken or was deleted.
 - Flux v2.9.6 runs everything from homelab-cluster `main`, Cilium included.
 - SOPS was proven by a smoke test: homelab-cluster PR #1 applied a namespace, ConfigMap and SOPS Secret, which
   decrypted, and PR #2 removed them, which pruned.
-- Flux posts every pulled commit and applied change to Discord `#homelab-deploys` (homelab-cluster #20).
+- Flux posts every pulled commit and applied change to Discord `#deploys` (homelab-cluster #20).
 - Every playbook run from the controller posts one `🤖 [Ansible]` summary (hosts, totals, duration), and the nodes
   don't post login alerts for it ([REMOTE_ACCESS.md](./REMOTE_ACCESS.md)).
 
@@ -307,7 +307,7 @@ it after Postgres upgrades too.
 **Alerting rehearsal** (`alert_test.yml`): it starts a crash-looping pod in an `alert-test` namespace and a `pg_dump`
 Job from the real CronJob pointed at a host that doesn't exist. It waits up to 25 minutes for `KubePodCrashLooping`
 and `KubeJobFailed` to fire in Alertmanager (both rules wait 15), then asks you to confirm they posted to
-`#homelab-alerts` before cleaning up. The *resolved* posts follow about 5 minutes later. Run it after
+`#alerts` before cleaning up. The *resolved* posts follow about 5 minutes later. Run it after
 kube-prometheus-stack or Alertmanager changes. `-e alert_test_keep=true` skips the cleanup.
 
 > [!NOTE]

@@ -3,7 +3,7 @@
 #
 # Alerting rehearsal (M5 exit): breaks two things on purpose and checks that
 # Alertmanager fires for both, then asks you to confirm they reached Discord
-# #homelab-alerts. Runs on the controller (WSL):
+# #alerts. Runs on the controller (WSL):
 #
 #   ansible-playbook playbooks/alert_test.yml
 #   ansible-playbook playbooks/alert_test.yml -e alert_test_keep=true   # no cleanup
@@ -121,11 +121,11 @@
 
         - name: "Alerts | Firing"
           ansible.builtin.debug:
-            msg: "Both alerts are firing in Alertmanager. Discord #homelab-alerts should show them within a minute."
+            msg: "Both alerts are firing in Alertmanager. Discord #alerts should show them within a minute."
 
         - name: "Alerts | Confirm Discord"
           ansible.builtin.pause:
-            prompt: "Did both alerts post to #homelab-alerts? Enter to clean up, Ctrl+C then A to abort"
+            prompt: "Did both alerts post to #alerts? Enter to clean up, Ctrl+C then A to abort"
 
       always:
         - name: "Alerts | Clean up"
