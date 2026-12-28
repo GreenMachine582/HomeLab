@@ -98,5 +98,5 @@ ansible-vault edit inventories/group_vars/all/vault.yml
 - `cluster.yml` installs Cilium only on a fresh cluster. Flux owns the Cilium release afterwards, so Cilium changes go
   through `homelab-cluster`.
 - Tailscale: no existing tailnet device may share a node's name; the `tailscale` role stops if one does.
-- Commits and PR titles are Conventional Commits (first line at most 100 characters) and commits are signed. Commit
-  and push from Windows. See `CONTRIBUTING.md`.
+- Commits are Conventional Commits (first line at most 100 characters) and signed; PR titles are plain English,
+  never conventional (the merge commit carries them into the changelog). Commit and push from Windows. See `CONTRIBUTING.md`.
