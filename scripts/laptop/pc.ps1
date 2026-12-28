@@ -1,25 +1,37 @@
 # scripts/laptop/pc.ps1
-# Wake and control the main PC from the laptop while both are on the home LAN,
-# until the wol-relay Pi exists. start sends Wake-on-LAN; every other command
-# runs pc-control.ps1 on the PC over Windows OpenSSH (port 2222), which only
-# accepts this key from the home LAN. See docs/REMOTE_ACCESS.md "From the home LAN".
+# Wake and control the main PC from the laptop, until the wol-relay Pi exists.
+# start sends Wake-on-LAN (home LAN only); every other command runs
+# pc-control.ps1 on the PC over Windows OpenSSH (port 2222).
+#   - On the home LAN: the pc-lan key, all six actions.
+#   - Elsewhere, PC already on: the pc-ts key over the tailnet (dev-pc), and
+#     only status, wsl-open and wsl-close. The PC enforces that, not this script.
+# See docs/REMOTE_ACCESS.md "From the home LAN" and "Over the tailnet".
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\laptop\pc.ps1 start
 #   powershell -ExecutionPolicy Bypass -File scripts\laptop\pc.ps1 wsl-open
+#   powershell -ExecutionPolicy Bypass -File scripts\laptop\pc.ps1 status -Via tailnet
 #
 # Config: ~\.homelab\pc.json, e.g.
-#   { "mac": "AA-BB-CC-DD-EE-FF", "user": "<you>", "key": "~/.ssh/pc-lan" }
+#   { "mac": "AA-BB-CC-DD-EE-FF", "user": "<you>", "key": "~/.ssh/pc-lan",
+#     "tailnetKey": "~/.ssh/pc-ts", "tailnetHost": "dev-pc" }
+# tailnetKey and tailnetHost are optional; without tailnetKey there's no tailnet path.
 
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet('start', 'status', 'wsl-open', 'wsl-close', 'sleep', 'restart', 'shutdown')]
-    [string]$Command
+    [string]$Command,
+    # auto: the LAN if the PC is found there, else the tailnet.
+    [ValidateSet('auto', 'lan', 'tailnet')]
+    [string]$Via = 'auto'
 )
 
 $ErrorActionPreference = 'Stop'
 $config = Get-Content (Join-Path $HOME '.homelab\pc.json') -Raw | ConvertFrom-Json
 $Mac = $config.mac.ToUpper() -replace '[:\.]', '-'
 $Key = $config.key -replace '^~', $HOME
+$TailnetKey = if ($config.tailnetKey) { $config.tailnetKey -replace '^~', $HOME } else { $null }
+$TailnetHost = if ($config.tailnetHost) { $config.tailnetHost } else { 'dev-pc' }
+$TailnetCommands = @('status', 'wsl-open', 'wsl-close')
 
 # The laptop's IPv4 address and prefix on the interface with the default route.
 function Get-LocalLan {
@@ -111,11 +123,31 @@ if ($Command -eq 'start') {
     exit 1
 }
 
-$ip = Find-Pc
-if (-not $ip) {
-    Write-Output "pc: $Mac not found on this network. This only works from the home LAN, with the PC on."
-    exit 1
+$ip = $null
+if ($Via -eq 'lan') {
+    $ip = Find-Pc
+} elseif ($Via -eq 'auto') {
+    # A big or odd network elsewhere (hotel, hotspot) isn't an error here: fall back to the tailnet.
+    try { $ip = Find-Pc } catch { $ip = $null }
 }
-# The IP changes, so pin the host key to a fixed alias instead.
-& ssh -p 2222 -i $Key -o IdentitiesOnly=yes -o HostKeyAlias=dev-pc-lan -o ConnectTimeout=10 "$($config.user)@$ip" $Command
+if ($ip) {
+    $target, $useKey = $ip, $Key
+} elseif ($Via -eq 'lan') {
+    Write-Output "pc: $Mac not found on this network. -Via lan only works from the home LAN, with the PC on."
+    exit 1
+} elseif (-not $TailnetKey) {
+    Write-Output "pc: $Mac not found on this network, and no tailnetKey in pc.json. Off the home LAN, add the pc-ts key (REMOTE_ACCESS.md, Over the tailnet)."
+    exit 1
+} elseif ($TailnetCommands -notcontains $Command) {
+    Write-Output "pc: '$Command' is home-LAN only. Over the tailnet: $($TailnetCommands -join ', ')."
+    exit 1
+} else {
+    $target, $useKey = $TailnetHost, $TailnetKey
+    Write-Output "pc: not on the home LAN, using the tailnet ($TailnetHost)"
+}
+# Same sshd and host key either way, and the LAN IP changes, so pin the host key to one fixed alias.
+& ssh -p 2222 -i $useKey -o IdentitiesOnly=yes -o HostKeyAlias=dev-pc-lan -o ConnectTimeout=10 "$($config.user)@$target" $Command
+if ($LASTEXITCODE -eq 255 -and $target -eq $TailnetHost) {
+    Write-Output "pc: no answer from $TailnetHost on 2222. Is the PC on (tailscale status shows dev-pc), and is dev_pc_control_tailnet pushed?"
+}
 exit $LASTEXITCODE

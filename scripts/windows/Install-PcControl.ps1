@@ -1,12 +1,17 @@
 # scripts/windows/Install-PcControl.ps1
-# Sets up the PC side of remote power/WSL control: Windows OpenSSH on 2222
-# (home LAN only), pc-control.ps1 as the forced command for the given keys,
-# and the "HomeLab WSL" / "HomeLab Sleep" tasks. Idempotent: re-run it to
-# update pc-control.ps1 or add a key. See docs/REMOTE_ACCESS.md "From the home LAN".
+# Sets up the PC side of remote power/WSL control: Windows OpenSSH on 2222,
+# pc-control.ps1 as the forced command for the given keys, and the
+# "HomeLab WSL" / "HomeLab Sleep" tasks. LAN keys (-PublicKey) get all six
+# actions from the home LAN; a tailnet key (-TailnetKey) gets only status,
+# wsl-open and wsl-close, from one tailnet IP. Idempotent: re-run it to update
+# pc-control.ps1 or add a key. See docs/REMOTE_ACCESS.md "From the home LAN"
+# and "Over the tailnet".
 #
 # In admin PowerShell, from the repo:
 #   powershell -ExecutionPolicy Bypass -File scripts\windows\Install-PcControl.ps1 `
 #     -PublicKey (Get-Content <path to the laptop's pc-lan.pub>)
+#   powershell -ExecutionPolicy Bypass -File scripts\windows\Install-PcControl.ps1 `
+#     -TailnetKey (Get-Content <pc-ts.pub>) -TailnetFrom <laptop's tailscale ip -4> -SetWebhook
 
 #Requires -RunAsAdministrator
 
@@ -14,6 +19,12 @@ param(
     # Lines from .pub files. Each becomes a forced-command entry; existing
     # entries for other keys are kept.
     [string[]]$PublicKey = @(),
+    # Lines from .pub files for keys used over the tailnet (scope tailnet).
+    [string[]]$TailnetKey = @(),
+    # The laptop's tailnet IPv4 (tailscale ip -4 on the laptop). Required with -TailnetKey.
+    [string]$TailnetFrom = '',
+    # Prompt for the Discord webhook pc-control.ps1 posts every action to.
+    [switch]$SetWebhook,
     [string]$Distro = 'Ubuntu',
     # The Windows account that owns the distro and receives the SSH logins.
     [string]$WindowsUser = $env:USERNAME,
@@ -63,12 +74,38 @@ function Set-SshdOption([string[]]$Lines, [string]$Key, [string]$Value) {
 if (-not $LanCidr) { $LanCidr = Get-LanCidr }
 Write-Host "Home LAN: $LanCidr"
 
+$TailnetKey = @($TailnetKey | Where-Object { $_.Trim() })
+if ($TailnetKey.Count -gt 0) {
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($TailnetFrom, [ref]$ip) -or
+        $ip.AddressFamily -ne 'InterNetwork' -or -not $TailnetFrom.StartsWith('100.')) {
+        throw "-TailnetKey needs -TailnetFrom <the laptop's tailnet IPv4, 100.x.y.z> (tailscale ip -4 on the laptop)."
+    }
+    Write-Host "Tailnet source: $TailnetFrom"
+}
+
 # ── C:\HomeLab: admins write, users read, so nothing unelevated (WSL included) can rewrite the forced command ──
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 & icacls $Root /inheritance:r /grant "${Admins}:(OI)(CI)F" "${System}:(OI)(CI)F" "${Users}:(OI)(CI)RX" | Out-Null
 Copy-Item -Path (Join-Path $PSScriptRoot 'pc-control.ps1') -Destination $Root -Force
 @{ distro = $Distro } | ConvertTo-Json | Set-Content -Path (Join-Path $Root 'pc-control.json') -Encoding UTF8
 Write-Host "Installed $Root\pc-control.ps1 (distro $Distro)"
+
+# ── Discord webhook: Administrators and SYSTEM only (not Users, unlike the rest of C:\HomeLab) ──
+$Webhook = Join-Path $Root 'pc-control.webhook'
+if ($SetWebhook) {
+    # Read as a secure string so the URL never lands in shell history.
+    $secure = Read-Host -AsSecureString 'Discord webhook URL for pc-control alerts'
+    $url = [System.Net.NetworkCredential]::new('', $secure).Password.Trim()
+    if ($url -notmatch '^https://(discord\.com|discordapp\.com)/api/webhooks/') { throw 'Not a Discord webhook URL.' }
+    Set-Content -Path $Webhook -Value $url -Encoding ASCII -NoNewline
+    Write-Host "Saved $Webhook"
+}
+if (Test-Path $Webhook) {
+    & icacls $Webhook /inheritance:r /grant "${Admins}:F" "${System}:F" | Out-Null
+} else {
+    Write-Host 'No webhook: pc-control actions are only logged locally. Re-run with -SetWebhook to add one.'
+}
 
 # ── OpenSSH Server ──
 if ((Get-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0').State -ne 'Installed') {
@@ -89,17 +126,23 @@ if (($lines -join "`n") -ne $before) {
     Write-Host 'Updated sshd_config'
 }
 
-# ── Keys: forced command, home LAN only ──
+# ── Keys: forced command; the key's from= and -Scope decide where it works and what it may run ──
 $existing = @()
 if (Test-Path $AdminKeys) { $existing = @(Get-Content $AdminKeys | Where-Object { $_.Trim() }) }
-$entries = foreach ($key in $PublicKey | Where-Object { $_.Trim() }) {
-    $parts = $key.Trim() -split '\s+'
-    if ($parts[0] -notmatch '^(ssh-|ecdsa-|sk-)') { throw "Not a public key line: $key" }
-    # Drop any older entry for the same key, whatever its options.
-    $existing = @($existing | Where-Object { $_ -notmatch [regex]::Escape($parts[1]) })
-    "restrict,from=`"$LanCidr`",command=`"powershell -NoProfile -ExecutionPolicy Bypass -File $Root\pc-control.ps1`" $($parts -join ' ')"
+$keySets = @(
+    @{ Keys = @($PublicKey | Where-Object { $_.Trim() }); From = $LanCidr; Scope = 'lan' }
+    @{ Keys = $TailnetKey; From = "$TailnetFrom/32"; Scope = 'tailnet' }
+)
+$entries = foreach ($set in $keySets) {
+    foreach ($key in $set.Keys) {
+        $parts = $key.Trim() -split '\s+'
+        if ($parts[0] -notmatch '^(ssh-|ecdsa-|sk-)') { throw "Not a public key line: $key" }
+        # Drop any older entry for the same key, whatever its options. One key, one scope.
+        $existing = @($existing | Where-Object { $_ -notmatch [regex]::Escape($parts[1]) })
+        "restrict,from=`"$($set.From)`",command=`"powershell -NoProfile -ExecutionPolicy Bypass -File $Root\pc-control.ps1 -Scope $($set.Scope)`" $($parts -join ' ')"
+    }
 }
-if ($PublicKey.Count -gt 0) {
+if (@($entries).Count -gt 0) {
     Set-Content -Path $AdminKeys -Value (@($existing) + @($entries)) -Encoding ASCII
     Write-Host "Added $(@($entries).Count) key(s) to $AdminKeys"
 }
@@ -114,11 +157,23 @@ Remove-NetFirewallRule -Name 'HomeLab-sshd-2222' -ErrorAction SilentlyContinue
 # An explicit CIDR rather than LocalSubnet, which would also cover the Tailscale adapter's range.
 New-NetFirewallRule -Name 'HomeLab-sshd-2222' -DisplayName 'HomeLab sshd 2222 (home LAN)' -Direction Inbound `
     -Protocol TCP -LocalPort 2222 -RemoteAddress $LanCidr -Action Allow | Out-Null
+# Tailnet: the laptop's one address, on the Tailscale adapter only. Kept on re-runs without -TailnetKey.
+if ($TailnetKey.Count -gt 0) {
+    Remove-NetFirewallRule -Name 'HomeLab-sshd-2222-tailnet' -ErrorAction SilentlyContinue
+    New-NetFirewallRule -Name 'HomeLab-sshd-2222-tailnet' -DisplayName 'HomeLab sshd 2222 (tailnet, laptop only)' `
+        -Direction Inbound -Protocol TCP -LocalPort 2222 -InterfaceAlias 'Tailscale' -RemoteAddress $TailnetFrom `
+        -Action Allow | Out-Null
+}
+$tailnetRule = Get-NetFirewallRule -Name 'HomeLab-sshd-2222-tailnet' -ErrorAction SilentlyContinue
 
 # Automatic: after a remote wake no one is logged in.
 Set-Service sshd -StartupType Automatic
 Restart-Service sshd
-Write-Host 'sshd listening on 2222 (home LAN only)'
+if ($tailnetRule) {
+    Write-Host 'sshd listening on 2222 (home LAN, and the laptop over the tailnet: status/wsl-open/wsl-close only)'
+} else {
+    Write-Host 'sshd listening on 2222 (home LAN only)'
+}
 
 # ── Tasks ──
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -148,3 +203,6 @@ Write-Host 'Hibernation and Fast Startup off'
 
 Write-Host ''
 Write-Host 'Done. BIOS and NIC Wake-on-LAN settings are manual: see "PC prep for Wake-on-LAN" in docs/REMOTE_ACCESS.md.'
+if ($tailnetRule) {
+    Write-Host 'Tailnet: also set dev_pc_control_tailnet: true in overrides.yml and push the policy (tailscale_admin.yml).'
+}
