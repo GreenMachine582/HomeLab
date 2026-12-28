@@ -1,7 +1,8 @@
 name: Commit style
 
 # Conventional Commits on every PR (to main, or chained on another branch):
-# the PR title and each non-merge commit in the PR. See CONTRIBUTING.md.
+# each non-merge commit in the PR. The PR title is pr-checks / pr-title's
+# (plain English, [checks].pr_title in .repo-kit.toml). See CONTRIBUTING.md.
 # Required status check on the main ruleset
 # ([checks].required in .repo-kit.toml): commit-style.
 
@@ -23,10 +24,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The title comes in through env, never inlined into the script.
-      - name: Check the PR title and commit messages
+      - name: Check the commit messages
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -48,7 +47,6 @@ jobs:
             fi
           }
 
-          check "PR title" "$PR_TITLE"
           while IFS= read -r line; do
             check "commit ${line%% *}" "${line#* }"
           done < <(git log --no-merges --format='%h %s' "$BASE..$HEAD")

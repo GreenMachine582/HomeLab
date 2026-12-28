@@ -14,10 +14,15 @@
   timezone: "Australia/Sydney",
   // PRs go to main, like every other PR (CONTRIBUTING.md).
   baseBranchPatterns: ["main"],
-  // build(deps): ..., which passes commit-style.
+  // Commits are build(deps): ..., which passes commit-style. The PR title
+  // must not be conventional (pr-checks / pr-title): the merge commit carries
+  // it, and release-please would list the update twice.
   semanticCommits: "enabled",
   semanticCommitType: "build",
   semanticCommitScope: "deps",
+  // prTitle is deprecated for direct editing in Renovate, but nothing else
+  // drops the semantic prefix from the title alone.
+  prTitle: "Update {{depName}} to {{#if isPinDigest}}{{{newDigestShort}}}{{else}}{{newVersion}}{{/if}}",
   // Commits through the GitHub API, signed by GitHub: main requires signatures.
   platformCommit: "enabled",
   // gth-pr-bot's commits (the cloudflared checksums, update-prs' base merges)

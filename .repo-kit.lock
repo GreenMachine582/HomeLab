@@ -51,7 +51,7 @@
         },
         "pull-requests": {
           "layer": "profiles/main-only",
-          "sha256": "bf535ad942eff0503eb5ead3b1907079ca56fbd7f38d684925a496f89bf10990"
+          "sha256": "741c0d639b722cabe8a52b5e5e91a1cbcb35697e1203960b8428de777182f21f"
         },
         "releasing": {
           "layer": "profiles/main-only",
