@@ -45,7 +45,10 @@ ssh_allow_tcp_forwarding: "no"
 # ── Notifications ─────────────────────────────────────────────────────────────
 notify_script_dir: /usr/local/lib/homelab/notify
 # notify_discord_webhook has no safe default (it needs a vault var), so it
-# must be set in group_vars/all/main.yml.
+# must be set in group_vars/all/main.yml. That file also defines the
+# per-sender webhooks, each defaulting to notify_discord_webhook:
+# notify_discord_webhook_node_boot (on-boot and on-shutdown) and
+# notify_discord_webhook_ssh_logins (on-ssh-success), both used here.
 
 # Logins not posted by on-ssh-success: this user, with this public key, from
 # the tailnet machine of this name (tailscale whois). Empty posts every login.
