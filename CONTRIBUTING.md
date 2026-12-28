@@ -204,8 +204,8 @@ the old one.
 - [ ] 🎨 Follow the surrounding style: task names `"Area | What it does"`, comments that say why, `changed_when` on
   read-only commands.
 - [ ] 🧪 Diagnostics and checks go into playbooks (`cluster_status.yml`), not one-off command lists in docs.
-- [ ] 📝 Say in the PR what a changing playbook will do to the nodes and how it was tested (`--check`, which nodes,
-  what you saw). Read-only playbooks (`cluster_status.yml`) are safe any time.
+- [ ] 📝 Say in the PR what a changing playbook will do to the nodes and what you checked (the diff, the CI results,
+  and any `--check` run from merged `main`). Read-only playbooks (`cluster_status.yml`) are safe any time.
 - [ ] 📌 Versions are pinned in `group_vars/k8s.yml`, with checksums where the download has them. A version Renovate
   should track gets a `# renovate: datasource=… depName=…` comment on the line above (`.github/renovate.json5`).
   A held version also gets a `packageRules` entry with an `allowedVersions` cap, `dependencyDashboardApproval: true`
@@ -233,4 +233,6 @@ lock down secrets and reviews first, invite, their setup, what stays with you, o
 - 🐧 **No controller access:** the WSL clone, `vault.yml`, `.vault_pass`, `overrides.yml`, the SSH keys and the CA
   stay with you. They don't run playbooks against the nodes. You do, after review.
 - 🧪 **Playbook PRs:** they fill in the [⚙️ Ansible changes](#️-ansible-changes) checklist as far as they can without
-  the nodes. You run `--check` (and the real run) before or after merging, and say so in the PR.
+  the nodes. You review the diff and the CI results, not by running the branch. The controller holds the keys, so it
+  runs only merged `main`, and even `--check` executes the branch's code. After merging, `git pull` on the controller,
+  run `--check`, then the real run, and say so in the PR.
