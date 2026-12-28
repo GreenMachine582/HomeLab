@@ -128,7 +128,7 @@ HomeLab/
   inventories/
     k8s.yml                   # k8s → k8s_control_plane, k8s_workers, k8s_data
     group_vars/k8s.yml        # versions (Kubernetes, Cilium, Flux, sops, cloudflared), cluster settings
-    group_vars/all/           # overrides.yml (IPs, gitignored), vault.yml (Ansible Vault, gitignored)
+    group_vars/all/           # overrides.yml (IPs, gitignored), secrets.sops.yaml (SOPS, encrypted)
     host_vars/<node>.yml      # Argon case, l7 proxy, Wake-on-LAN, ...
   playbooks/                  # see "Getting started"; tasks/probe_ssh.yml is shared
   roles/
@@ -160,8 +160,8 @@ HomeLab/
    routes. No route is auto-approved. The tailnet reaches the site LAN only on the Gateway's HTTPS (a /32 route);
    the whole site subnet is break-glass, and playbooks stop while it's approved.
 4. 🆘 **Break-glass:** one-hour SSH certificates signed by an offline CA, for when Tailscale is down.
-5. 🔐 **Secrets:** Ansible Vault and `overrides.yml` stay on the controller and are never committed. Cluster
-   secrets are SOPS + age in homelab-cluster.
+5. 🔐 **Secrets:** SOPS + age with post-quantum keys, here (`secrets.sops.yaml`) and in homelab-cluster. The private
+   keys and `overrides.yml` stay on the controller and are never committed.
 6. 💻 **Remote access to WSL:** tailnet-only (admins' approved devices), then an SSH key and a TOTP code on every
    login, with Discord login alerts. No public ports. The PC's Windows client is tagged so your devices reach only
    the dev ports you list (`dev_pc_ports`).

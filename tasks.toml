@@ -130,8 +130,8 @@ priority = 3
 size = "m"
 paths = ["playbooks/cloudflare_admin.yml", "docs/K8S_SITE.md"]
 summary = """
-Blocked until HomeLab's secrets move to SOPS/age, or another secrets store, which will hold a new Cloudflare API
-token scoped to Zone · WAF · Edit and Zone · Zone · Read on green-tech-hub.com only (not cert-manager's DNS token).
+Put a new Cloudflare API token in `inventories/group_vars/all/secrets.sops.yaml`, scoped to Zone · WAF · Edit and
+Zone · Zone · Read on green-tech-hub.com only (not cert-manager's DNS token).
 Then mirror `playbooks/tailscale_admin.yml`: a plain run shows the diff against the live rules, and
 `-e confirm=true` PUTs the `http_request_firewall_custom` and `http_ratelimit` phase entrypoints from a rules file
 in git. An apply replaces each phase whole, so from then on rules are edited only in git.

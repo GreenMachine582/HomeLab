@@ -35,7 +35,7 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
   it overrides `group_vars/all/main.yml` where the k8s design differs (users, notifications, Tailscale DNS).
 - `inventories/group_vars/all/main.yml` — non-secret defaults for every node (SSH, packages, timezone, Tailscale).
 - `inventories/group_vars/all/overrides.yml` — gitignored: real IPs, subnet, tailnet name. See `overrides.yml.example`.
-- `inventories/group_vars/all/vault.yml` — Ansible Vault, gitignored: the remaining secrets (see "Secrets").
+- `inventories/group_vars/all/secrets.sops.yaml` — SOPS + age, committed encrypted: the secrets Ansible reads (see "Secrets").
 - `inventories/host_vars/<node>.yml` — per-node settings (Argon case, NVMe, Wake-on-LAN, `bootstrap_user`, ...).
 - `playbooks/tasks/probe_ssh.yml` — shared probe that finds each node's SSH endpoint (Tailscale or LAN) and identity.
 - `tailscale/policy.hujson.j2` — tailnet policy, applied by `tailscale_admin.yml` (dry run unless `-e confirm=true`).
@@ -55,11 +55,14 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
 
 ### Secrets
 
-- `inventories/group_vars/all/vault.yml` (Ansible Vault) holds the secrets Ansible still reads directly: the admin and
-  homelab SSH public keys, the admin sudo password, the Tailscale OAuth clients and the Discord alerts webhook. See
-  `vault.yml.example`.
-- `vault.yml`, `.vault_pass` and `overrides.yml` live **only on the WSL controller** and are never committed.
-  `ansible.cfg` doesn't set `vault_password_file`; set `ANSIBLE_VAULT_PASSWORD_FILE` in the WSL shell profile.
+- `inventories/group_vars/all/secrets.sops.yaml` (SOPS + age, committed) holds the secrets Ansible reads: the admin and
+  homelab SSH public keys, the admin sudo password, the Tailscale OAuth clients and the Discord webhooks. See
+  `secrets.sops.yaml.example`. The variables keep their `vault_` prefix.
+- The `community.sops.sops` vars plugin (`ansible.cfg`) decrypts it with your age key,
+  `~/.config/sops/age/keys.txt` in WSL. `.sops.yaml` encrypts to your key and the recovery key, not Flux's.
+- Without the `community.sops` collection Ansible would use the `ENC[...]` text as the secrets, so
+  `playbooks/tasks/check_secrets.yml` stops the run. A new playbook that reads secrets without the SSH probe imports it.
+- `overrides.yml` lives **only on the WSL controller** and is never committed.
 - Cluster secrets are SOPS + age in `homelab-cluster`. Flux's key lives in `~/.config/sops/age/flux.agekey`,
   separate from your own age key, and `flux_bootstrap.yml` uploads it as the `sops-age` secret.
 
@@ -79,7 +82,7 @@ scripts/monthly_patch.sh                              # monthly node patching (d
 ansible-inventory --graph                             # k8s groups and hosts
 ansible-playbook playbooks/<name>.yml --syntax-check
 
-ansible-vault edit inventories/group_vars/all/vault.yml
+sops inventories/group_vars/all/secrets.sops.yaml   # edit secrets, in the branch's Windows worktree
 ```
 
 ## Configuration Patterns
@@ -92,7 +95,7 @@ ansible-vault edit inventories/group_vars/all/vault.yml
 
 ## Important Constraints
 
-- Never commit `vault.yml`, `.vault_pass`, `overrides.yml`, SSH keys or tokens. They're gitignored.
+- Never commit `overrides.yml`, SSH keys, tokens or an unencrypted `secrets.sops.yaml`. `secrets-guard` checks each PR.
 - Don't run playbooks against the nodes from a PR branch next to the keys. Merge first, then `git pull` on `main` in WSL.
 - A free-form `shell:`/`command:` block can't contain an apostrophe, even in a comment: Ansible's argument splitter
   reads it as an unclosed quote.

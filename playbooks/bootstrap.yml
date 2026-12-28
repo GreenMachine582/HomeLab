@@ -2,7 +2,7 @@
 # playbooks/bootstrap.yml
 #
 # Bootstraps Kubernetes nodes (inventories/k8s.yml) from WSL on the main PC.
-# Secrets come straight from vault.yml.
+# Secrets come from inventories/group_vars/all/secrets.sops.yaml.
 #
 #   ansible-playbook playbooks/bootstrap.yml --limit laptop-01
 #

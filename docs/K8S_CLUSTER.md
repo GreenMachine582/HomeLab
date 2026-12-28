@@ -230,12 +230,12 @@ Keep the version the same as the cloudflared image in homelab-cluster. Install o
 ### 🗝️ Age keys
 
 homelab-cluster's secrets are encrypted to three post-quantum age keys (`age1pq1…`, made by age 1.4's `age-keygen`).
-None of them goes in git.
+None of them goes in git. HomeLab's own `secrets.sops.yaml` uses the same keys, except Flux's.
 
 | Key | Where it lives | Used for |
 |---|---|---|
 | **Flux** | `~/.config/sops/age/flux.agekey` in WSL (`flux_age_key_file`), and the `sops-age` secret | Flux decrypting in the cluster |
-| **Yours** | `~/.config/sops/age/keys.txt` in WSL | `sops` decrypting and editing |
+| **Yours** | `~/.config/sops/age/keys.txt` in WSL | `sops` decrypting and editing, and every HomeLab playbook |
 | **Recovery** | Offline only, passphrase-encrypted; the passphrase is in the password manager | Rebuilding if WSL is lost |
 
 - `flux.agekey` holds only Flux's keys, because `flux_bootstrap.yml` uploads the whole file. The play stops if it holds
@@ -256,6 +256,8 @@ None of them goes in git.
    Flux can decrypt with either key, so merging is safe. Check `flux get kustomizations` shows Ready.
 4. HomeLab PR: remove the old key from `flux_age_recipients`. In WSL, rewrite `flux.agekey` to hold only the new key,
    then run `flux_bootstrap.yml` again.
+
+When your own or the recovery key changes, do step 3 in HomeLab as well, with its `.sops.yaml`.
 
 Re-encrypting protects new commits only: old ciphertext stays in git history, so replace the secret values afterwards.
 

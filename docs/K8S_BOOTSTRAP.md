@@ -35,6 +35,17 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
    cd ~/homelab && git switch main && git pull   # main: the released code
    ansible-playbook playbooks/controller.yml -K
    ```
+   On a **new controller**, do this first. Every playbook needs `sops`, your age key and the collections to read its
+   secrets, and `controller.yml` is a playbook too:
+   ```bash
+   v=$(sed -n 's/^sops_version: "\(.*\)"/\1/p' inventories/group_vars/k8s.yml)
+   cd "$(mktemp -d)" && u=https://github.com/getsops/sops/releases/download/v$v
+   curl -fLO "$u/sops-v$v.linux.amd64" && curl -fLO "$u/sops-v$v.checksums.txt"
+   sha256sum -c --ignore-missing "sops-v$v.checksums.txt" && sudo install "sops-v$v.linux.amd64" /usr/local/bin/sops
+   cd ~/homelab && ansible-galaxy collection install -r requirements.yml
+   ```
+   Restore `~/.config/sops/age/keys.txt` from the offline backup
+   ([Age keys](./K8S_CLUSTER.md#️-age-keys)), then check it with `sops -d <file> >/dev/null`.
 2. **Node IPs**: add these to `inventories/group_vars/all/overrides.yml` (gitignored), and pin them with router DHCP
    reservations:
    ```yaml
@@ -42,19 +53,20 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
    ip_laptop_01: "<laptop-01 IP>"
    ip_rpi_03: "<rpi-03 IP>"
    ```
-3. **Vault values used**, in `inventories/group_vars/all/vault.yml`:
+3. **Secrets used**, in `inventories/group_vars/all/secrets.sops.yaml`:
    - `vault_admin_ssh_pubkey`: contents of `.ssh/homelab-edge.pub` (your interactive admin key)
    - `vault_homelab_ssh_pubkey`: contents of `.ssh/homelab.pub` (the Ansible key)
    - `vault_admin_become_password`: `admin`'s sudo password. Set only where `admin` has no password yet, such as a
      node bootstrapped as root; a password set at install or by hand is kept.
    - `vault_tailscale_oauth_client_id` / `_secret`: OAuth client with Auth Keys (write) and Devices (read), tag
      `tag:homelab`
-   - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications. Optional per-sender entries, added with `ansible-vault edit`; each falls back to the shared webhook when absent:
+   - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications. Optional per-sender
+     entries, added with `sops`; each falls back to the shared webhook when absent:
      `vault_discord_webhook_node_boot` (boot and shutdown), `vault_discord_webhook_ssh_logins`,
      `vault_discord_webhook_etcd_backup`, `vault_discord_webhook_site_power`, `vault_discord_webhook_wol`,
      `vault_discord_webhook_ansible` (run summaries) and `vault_discord_webhook_bootstrap`. They feed the
      `notify_discord_webhook_*` variables in `group_vars/all/main.yml`. Each is its own webhook on the ops
-     server. `vault.yml.example` lists their channels: `#node-activity` for boot, Ansible and bootstrap;
+     server. `secrets.sops.yaml.example` lists their channels: `#node-activity` for boot, Ansible and bootstrap;
      `#security` for SSH logins; `#backups-power` for etcd backup, site power and Wake-on-LAN.
 4. **Install user**: the playbook first logs in as `bootstrap_user` (default `admin`) with a password and needs `sudo`.
    - If you created a different user, set `bootstrap_user` in `host_vars/<node>.yml`.
@@ -189,17 +201,17 @@ reach it through laptop-01's subnet route.
 
 ## 💬 Changing a Discord webhook
 
-The webhook URLs are written into scripts on the nodes and the controller, so a new vault value does nothing until you
-redeploy. A sender with no entry of its own posts to `vault_discord_alerts_webhook`, and most senders ignore a failed
-post, so check the entries first. Neither command prints a URL:
+The webhook URLs are written into scripts on the nodes and the controller, so a new value does nothing until you
+merge it and redeploy. A sender with no entry of its own posts to `vault_discord_alerts_webhook`, and most senders
+ignore a failed post, so check the entries first. Neither command prints a URL:
 
 ```bash
-V=inventories/group_vars/all/vault.yml
+F=inventories/group_vars/all/secrets.sops.yaml
 # Seven names, each with 200. It only reads the webhooks, so nothing is posted.
-ansible-vault view $V | grep '^vault_discord_webhook_' | tr -d "\"'" | while read -r k u _; do
+sops -d $F | grep '^vault_discord_webhook_' | tr -d "\"'" | while read -r k u _; do
   printf '%s ' "$k"; printf 'url = "%s"\n' "$u" | curl -s -o /dev/null -w '%{http_code}\n' -K -; done
 # URLs used more than once: 0, or 1 if the fallback shares one of the seven.
-ansible-vault view $V | grep '^vault_discord_' | tr -d "\"'" | awk '{print $2}' | sort | uniq -d | wc -l
+sops -d $F | grep '^vault_discord_' | tr -d "\"'" | awk '{print $2}' | sort | uniq -d | wc -l
 ```
 
 Then redeploy the senders that changed:
@@ -212,7 +224,7 @@ ansible-playbook playbooks/controller.yml -K --tags client      # playbook run s
 ansible-playbook playbooks/controller.yml -K --tags dev_wsl     # SSH logins to WSL
 ```
 
-`bootstrap.yml` reads its own webhook straight from the vault, so that one needs no redeploy.
+`bootstrap.yml` reads its own webhook straight from the file, so that one needs no redeploy.
 
 ---
 

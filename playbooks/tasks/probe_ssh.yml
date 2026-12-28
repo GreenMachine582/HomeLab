@@ -25,6 +25,9 @@
 # SSH from the controller to the nodes fails in ways that look like a refused
 # key. -e allow_site_route=true runs anyway, for deliberate break-glass work.
 
+- name: "Probe | Secrets are decrypted"
+  ansible.builtin.import_tasks: check_secrets.yml
+
 - name: "Probe | Tailscale status on the controller"
   ansible.builtin.command: tailscale status --json
   register: _probe_ts_status

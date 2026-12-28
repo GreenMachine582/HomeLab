@@ -66,10 +66,10 @@ rest) stops at the start until you disable it;
 
 Nodes join with **single-use, one-hour** auth keys that the `tailscale` role mints through the nodes' OAuth client
 (`vault_tailscale_oauth_client_id` / `_secret`), so there's no stored auth key to rotate. Rotate the OAuth client
-secrets (nodes' and admin) in the admin console, then update `vault.yml`:
+secrets (nodes' and admin) in the admin console, then update `secrets.sops.yaml` in a PR:
 
 ```bash
-ansible-vault edit inventories/group_vars/all/vault.yml
+sops inventories/group_vars/all/secrets.sops.yaml
 ```
 
 ### MagicDNS

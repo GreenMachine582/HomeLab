@@ -46,6 +46,10 @@
     cloudflared_sha256: "{{ hostvars[_cp]['cloudflared_sha256'] }}"
 
   pre_tasks:
+    - name: "Controller | Secrets are decrypted"
+      ansible.builtin.import_tasks: tasks/check_secrets.yml
+      tags: [always]
+
     - name: "Controller | Check the cluster settings rendered"
       ansible.builtin.assert:
         that:

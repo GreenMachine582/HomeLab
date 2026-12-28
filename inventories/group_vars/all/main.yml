@@ -1,13 +1,13 @@
 ---
 # inventories/group_vars/all/main.yml
 # Non-secret variables applied to every node.
-# Secrets live alongside this file in vault.yml (Ansible Vault encrypted).
+# Secrets live alongside this file in secrets.sops.yaml (SOPS + age).
 # Node-specific overrides live in host_vars/<node>.yml
 
 # ── GitHub ────────────────────────────────────────────────────────────────────
 # Org/username the homelab repo lives under — git@github.com:<github_org>/homelab.git.
 # Not a secret (just identifies the repo to clone); overridden with the real
-# value in overrides.yml — see CLAUDE.md "Secrets" for why this isn't in vault.yml.
+# value in overrides.yml — see CLAUDE.md "Secrets" for why this isn't in secrets.sops.yaml.
 github_org: "EDIT_BEFORE_USE"
 
 # ── Network ───────────────────────────────────────────────────────────────────
@@ -96,9 +96,9 @@ unattended_upgrades_enabled: true
 notify_script_dir: /usr/local/lib/homelab/notify
 notify_discord_webhook: "{{ vault_discord_alerts_webhook }}"
 
-# One webhook per sender. Each reads its own optional vault entry
+# One webhook per sender. Each reads its own optional secret
 # (vault_discord_webhook_<name>) and falls back to notify_discord_webhook, so
-# nothing changes until the vault entries exist.
+# a missing entry posts there instead of failing.
 notify_discord_webhook_node_boot: "{{ vault_discord_webhook_node_boot | default(notify_discord_webhook) }}"       # on-boot and on-shutdown
 notify_discord_webhook_ssh_logins: "{{ vault_discord_webhook_ssh_logins | default(notify_discord_webhook) }}"     # on-ssh-success
 notify_discord_webhook_etcd_backup: "{{ vault_discord_webhook_etcd_backup | default(notify_discord_webhook) }}"   # etcd-snapshot.sh
