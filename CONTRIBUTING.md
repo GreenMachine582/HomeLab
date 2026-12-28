@@ -2,6 +2,8 @@
 
 How changes get into HomeLab. The same rules apply in
 [homelab-cluster](https://github.com/GreenMachine582/homelab-cluster/blob/main/CONTRIBUTING.md).
+Who can do what, and who grants and removes access:
+[🪪 Access](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/ACCESS.md).
 
 **Quick links:** [🔀 Flow](#-flow) · [🔀 Branches](#-branches) · [📬 Pull requests](#-pull-requests) ·
 [🚢 Releasing](#-releasing) · [💻 Where to work](#-where-to-work) · [✍️ Commit messages](#️-commit-messages) ·
