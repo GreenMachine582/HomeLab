@@ -32,8 +32,6 @@ homelab_users:
 ssh_user_ca_pubkey: "{{ lookup('ansible.builtin.file', inventory_dir ~ '/../.ssh/homelab-user-ca.pub', errors='ignore') | default('', true) }}"
 
 # ── Notifications ─────────────────────────────────────────────────────────────
-# ntfy lived on homelab-observe, which is gone. Discord only for now.
-notify_ntfy_url: ""
 # Ansible from the controller posts one run summary (callback_plugins/
 # run_notify.py) instead of a login alert per node and connection. Only the
 # homelab key from the machine Tailscale names dev-wsl is skipped; every
