@@ -76,13 +76,15 @@
 
     # On fresh nodes base_hardening hands over to the homelab key itself,
     # the moment sshd goes key-only, so the rest of the role can still connect.
+    # No apply: here. The role tags its own tasks, and applying hardening to
+    # all of them would make --tags hardening run its dist upgrade too.
     - name: "Roles | Base hardening"
       ansible.builtin.include_role:
         name: base_hardening
       vars:
         ssh_post_harden_user: "{{ '' if _hardened else 'homelab' }}"
         ssh_post_harden_key: ~/homelab/.ssh/homelab
-      tags: [base, hardening]
+      tags: [base, hardening, notify]
 
     # Removes the one-off override that allowed the first root password login
     # (docs/K8S_BOOTSTRAP.md). Already inert: 00-homelab-hardening.conf sets

@@ -1,5 +1,10 @@
 ---
 # roles/base_hardening/tasks/main.yml
+#
+# bootstrap.yml --tags hardening runs the Security and Notify tasks, and
+# --tags notify just the Discord scripts. Packages, time and updates aren't
+# tagged hardening: the dist upgrade belongs to monthly patching
+# (docs/K8S_PATCHING.md), not to an SSH or webhook change.
 
 - name: "Base | Update apt cache"
   ansible.builtin.apt:
@@ -102,7 +107,7 @@
   register: _ssh_port_probe
   ignore_errors: true
   changed_when: false
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # sshd_config Includes this dir near the top, and OpenSSH uses first-value-wins
 # per keyword — so a stray drop-in here (e.g. imager first-boot config) can
@@ -114,7 +119,7 @@
     owner: root
     group: root
     mode: "0755"
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 - name: "Security | Ensure sshd_config Includes sshd_config.d"
   ansible.builtin.lineinfile:
@@ -126,13 +131,13 @@
     backup: true
     validate: "sshd -t -f %s"
   register: sshd_include
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # Break-glass SSH certificates (docs/K8S_SITE.md): trust the homelab
 # user CA, and let a certificate for principal "admin" log in as admin only.
 - name: "Security | Break-glass user CA"
   when: ssh_user_ca_pubkey | default('') | length > 0
-  tags: [ssh, security, breakglass]
+  tags: [ssh, security, breakglass, hardening]
   block:
     - name: "Security | Install the user CA public key"
       ansible.builtin.copy:
@@ -168,7 +173,7 @@
     backup: true
     validate: "sshd -t -f %s"
   register: sshd_dropin
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # Second line of defense in case Include is somehow missing.
 - name: "Security | Harden SSH config"
@@ -191,7 +196,7 @@
     - { regexp: '^#?ClientAliveInterval',          line: "ClientAliveInterval {{ ssh_client_alive_interval }}" }
     - { regexp: '^#?ClientAliveCountMax',          line: "ClientAliveCountMax {{ ssh_client_alive_count_max }}" }
   register: sshd_config
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # Skipped when probe succeeded (sshd already on target port).
 - name: "Security | Update SSH port in sshd_config"
@@ -204,7 +209,7 @@
     validate: "sshd -t -f %s"
   register: _sshd_port_config
   when: _ssh_port_probe is failed
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # Synchronous (not fire-and-forget) so a failed restart actually fails the
 # play — also required for --check compatibility, since Ansible refuses to
@@ -216,7 +221,7 @@
   when: >-
     sshd_config.changed or sshd_include.changed or sshd_dropin.changed
     or (_sshd_port_config.changed | default(false))
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # Check from the controller that sshd is listening on the target port.
 - name: "Security | Wait for sshd on {{ ssh_port }}"
@@ -231,7 +236,7 @@
   when: >-
     sshd_config.changed or sshd_include.changed or sshd_dropin.changed
     or (_sshd_port_config.changed | default(false))
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # A listening port proves nothing about which auth methods it accepts.
 # Always re-parse the effective, merged config (no `when:`, so drift from
@@ -241,7 +246,7 @@
 # rather than assert against whatever happens to already be on disk.
 - name: "Security | Verify effective sshd config matches intended hardening"
   when: not ansible_check_mode
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
   block:
     - name: "Security | Dump effective (merged) sshd config"
       ansible.builtin.command: sshd -T
@@ -274,7 +279,7 @@
     ansible_port: "{{ ssh_port }}"
   vars:
     ansible_port: "{{ ssh_port }}"
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 # If this run logged in with a password (a fresh node), that login no longer
 # works: sshd is now key-only and may be on a new port. Hand the rest of the
@@ -288,7 +293,7 @@
   delegate_to: localhost
   become: false
   when: ssh_post_harden_user | default('') | length > 0
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 - name: "Security | Trust host key on {{ ssh_port }}"
   ansible.builtin.known_hosts:
@@ -300,7 +305,7 @@
   delegate_to: localhost
   become: false
   when: ssh_post_harden_user | default('') | length > 0
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 - name: "Security | Switch Ansible to the post-hardening identity"
   ansible.builtin.set_fact:
@@ -309,11 +314,11 @@
     ansible_ssh_common_args: "-o PreferredAuthentications=publickey"
     ansible_become: true
   when: ssh_post_harden_user | default('') | length > 0
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 - name: "Security | Reconnect with the new identity"
   ansible.builtin.meta: reset_connection
-  tags: [ssh, security]
+  tags: [ssh, security, hardening]
 
 - name: "Security | Apply kernel hardening sysctls"
   ansible.posix.sysctl:
@@ -328,14 +333,14 @@
     - { name: net.ipv4.conf.all.accept_source_route,  value: "0" }
     - { name: net.ipv4.tcp_syncookies,                value: "1" }
     - { name: kernel.dmesg_restrict,                  value: "1" }
-  tags: [security, kernel]
+  tags: [security, kernel, hardening]
 
 - name: "Security | Enable auditd"
   ansible.builtin.systemd:
     name: auditd
     enabled: true
     state: started
-  tags: [security, audit]
+  tags: [security, audit, hardening]
 
 # ── Notifications ─────────────────────────────────────────────────────────────
 
@@ -346,7 +351,7 @@
     owner: root
     group: root
     mode: "0755"
-  tags: [notify]
+  tags: [notify, hardening]
 
 - name: "Notify | Deploy notification scripts"
   ansible.builtin.template:
@@ -360,7 +365,7 @@
     - on-shutdown
     - on-ssh-success
   register: _notify_scripts
-  tags: [notify]
+  tags: [notify, hardening]
 
 - name: "Notify | Deploy systemd service units"
   ansible.builtin.template:
@@ -374,7 +379,7 @@
     - on-shutdown
     - on-ssh-success
   notify: Reload systemd
-  tags: [notify]
+  tags: [notify, hardening]
 
 - name: "Notify | Enable boot/shutdown notification units (event-triggered, never manually started)"
   ansible.builtin.systemd:
@@ -384,7 +389,7 @@
   loop:
     - on-boot.service
     - on-shutdown.service
-  tags: [notify]
+  tags: [notify, hardening]
 
 - name: "Notify | Enable and start SSH login notification daemon"
   ansible.builtin.systemd:
@@ -395,4 +400,4 @@
          if (_notify_scripts.results | selectattr('item', 'equalto', 'on-ssh-success') | map(attribute='changed') | first)
          else 'started' }}
     daemon_reload: true
-  tags: [notify]
+  tags: [notify, hardening]
