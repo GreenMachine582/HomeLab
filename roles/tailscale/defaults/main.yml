@@ -14,6 +14,3 @@ tailscale_accept_dns: true
 tailscale_exit_node: false
 tailscale_advertise_routes: []
 tailscale_extra_args: ""
-
-tailscale_cert_enabled: false
-tailscale_cert_dir: /var/lib/tailscale/certs

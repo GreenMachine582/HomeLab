@@ -53,11 +53,6 @@ fallback_ssh_port: 22
 timezone: "Australia/Sydney"
 locale: "en_AU.UTF-8"
 
-ntp_servers:
-  - 0.au.pool.ntp.org
-  - 1.au.pool.ntp.org
-  - 2.au.pool.ntp.org
-
 # ── Users ─────────────────────────────────────────────────────────────────────
 homelab_users:
   - name: admin
@@ -95,10 +90,6 @@ base_packages:
   - lsb-release
 
 unattended_upgrades_enabled: true
-unattended_upgrades_auto_reboot: false
-
-# ── Observability ──────────────────────────────────────────────────────
-node_exporter_port: 9100
 
 # ── Notifications ────────────────────────────────────────────────────────────
 # Discord webhook (roles/base_hardening notify scripts).
