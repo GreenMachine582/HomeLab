@@ -5,10 +5,13 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\laptop\Test-RemoteAccess.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\laptop\Test-RemoteAccess.ps1 -DevPcPorts 8096,3000
+#   powershell -ExecutionPolicy Bypass -File scripts\laptop\Test-RemoteAccess.ps1 -PcControlTailnet
 
 param(
     # Must match dev_pc_ports in inventories/group_vars/all/main.yml.
     [int[]]$DevPcPorts = @(8096),
+    # Must match dev_pc_control_tailnet: 2222 is then expected open, with the pc-ts key limited to WSL actions.
+    [switch]$PcControlTailnet,
     [string]$WslHost = 'dev-wsl',
     [string]$PcHost = 'dev-pc'
 )
@@ -63,9 +66,23 @@ Write-Result (Test-TcpPort $WslHost 22) "${WslHost}:22 is open"
 foreach ($port in $DevPcPorts) {
     Write-Result (Test-TcpPort $PcHost $port) "${PcHost}:$port is open (dev_pc_ports)"
 }
-# SMB, RDP and the future relay sshd must stay closed unless listed.
-foreach ($port in @(445, 3389, 2222) | Where-Object { $DevPcPorts -notcontains $_ }) {
+# SMB, RDP and pc-control's sshd must stay closed unless listed or turned on.
+$openOnPurpose = @($DevPcPorts) + $(if ($PcControlTailnet) { @(2222) } else { @() })
+foreach ($port in @(445, 3389, 2222) | Where-Object { $openOnPurpose -notcontains $_ }) {
     Write-Result (-not (Test-TcpPort $PcHost $port)) "${PcHost}:$port is closed"
+}
+if ($PcControlTailnet) {
+    Write-Result (Test-TcpPort $PcHost 2222) "${PcHost}:2222 is open (dev_pc_control_tailnet)"
+
+    Write-Host 'pc-control over the tailnet (pc-ts key; asks for its passphrase)' -ForegroundColor White
+    $pcConfig = Get-Content (Join-Path $HOME '.homelab\pc.json') -Raw | ConvertFrom-Json
+    $tsKey = $pcConfig.tailnetKey -replace '^~', $HOME
+    # A power action and an arbitrary command must both be refused by pc-control.ps1's tailnet scope.
+    foreach ($cmd in @('shutdown', 'whoami')) {
+        $out = & ssh -p 2222 -i $tsKey -o IdentitiesOnly=yes -o HostKeyAlias=dev-pc-lan -o ConnectTimeout=10 `
+            "$($pcConfig.user)@$PcHost" $cmd 2>&1 | Out-String
+        Write-Result ($out -match "refused: '$cmd'") "pc-ts key is refused for '$cmd' over the tailnet"
+    }
 }
 
 Write-Host 'SSH login methods' -ForegroundColor White
@@ -85,6 +102,12 @@ Write-Host 'By hand (see docs/REMOTE_ACCESS.md "Tests"):' -ForegroundColor White
     'Each login posts a Discord alert naming dev-wsl',
     'Removal drill: remove the laptop in the admin console, the open session drops, then re-add it',
     'A new device shows Needs approval'
-) | ForEach-Object { Write-Host "  [ ] $_" }
+) + $(if ($PcControlTailnet) {
+    @(
+        'Off the home LAN, pc.ps1 wsl-open starts WSL over the tailnet, then ssh dev-wsl connects',
+        'Each pc-control action (and each refusal) posts a Discord alert naming dev-pc',
+        'From the home LAN, the pc-ts key is refused (from= is the tailnet IP only)'
+    )
+} else { @() }) | ForEach-Object { Write-Host "  [ ] $_" }
 
 exit $(if ($script:Fail) { 1 } else { 0 })

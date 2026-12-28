@@ -6,15 +6,18 @@ router changes are needed.
 
 > [!NOTE]
 > **The PC is off by default.** It's woken, WSL is started, and both are stopped again **on demand**: by you today,
-> from the laptop on the home LAN with `pc.ps1`, and later from anywhere through a Wake-on-LAN relay on the PC's LAN
-> (a Pi Zero W, not bought yet). Nothing shuts down automatically. See
-> [🖥️ Starting WSL on demand](#️-starting-wsl-on-demand), [🏠 From the home LAN](#-from-the-home-lan-until-the-relay)
-> and [🛰️ Relay design](#️-relay-design-pi-zero-w-not-bought-yet).
+> from the laptop with `pc.ps1` (waking only on the home LAN; starting and stopping WSL also over the tailnet once
+> the PC is on), and later from anywhere through a Wake-on-LAN relay on the PC's LAN (a Pi Zero W, not bought yet).
+> Nothing shuts down automatically. See [🖥️ Starting WSL on demand](#️-starting-wsl-on-demand),
+> [🏠 From the home LAN](#-from-the-home-lan-until-the-relay),
+> [🌐 Over the tailnet](#-over-the-tailnet-pc-already-on) and
+> [🛰️ Relay design](#️-relay-design-pi-zero-w-not-bought-yet).
 
 **Quick links:** [🗺️ How it works](#️-how-it-works) · [✅ Prerequisites](#-prerequisites) ·
 [🔧 Setup](#-setup) · [🪟 Windows and WSL on the tailnet](#-windows-and-wsl-on-the-tailnet) ·
 [🖥️ Starting WSL on demand](#️-starting-wsl-on-demand) ·
 [🏠 From the home LAN](#-from-the-home-lan-until-the-relay) ·
+[🌐 Over the tailnet](#-over-the-tailnet-pc-already-on) ·
 [🚶 Day to day](#-day-to-day) · [🛡️ If the laptop is stolen or hacked](#️-if-the-laptop-is-stolen-or-hacked) ·
 [🧪 Tests](#-tests) · [❓ Open questions](#-open-questions) · [🛰️ Relay design](#️-relay-design-pi-zero-w-not-bought-yet)
 
@@ -68,7 +71,9 @@ Main PC (woken on demand)
 - [ ] An authenticator app on your phone (any TOTP app).
 - [ ] You can sign in to the **Tailscale admin console and your IdP from your phone**. That's how you cut off a lost
   laptop ([checklist](#️-if-the-laptop-is-stolen-or-hacked)).
-- [ ] Keep your current access method (Chrome Remote Desktop) until every [test](#-tests) passes.
+- [ ] Keep your current access method (Chrome Remote Desktop) until every [test](#-tests) passes. Then remove it:
+  it's a full desktop behind a Google sign-in and a PIN, which is a wider path than anything here.
+  [🌐 Over the tailnet](#-over-the-tailnet-pc-already-on) covers the offsite case it was used for.
 
 ---
 
@@ -247,7 +252,8 @@ The PC runs **two** Tailscale nodes, and both stay on:
   - Windows keeps reaching the nodes (`ssh_port`, 22, 6443), the Gateway's HTTPS
     ([admin path](#-admin-path-to-authhome)) and, in break-glass, the site route. WSL's site LAN traffic also goes
     out through Windows, since WSL doesn't accept routes.
-- The policy's `tests` check that SMB (445), RDP (3389) and 2222 stay closed unless you list them.
+- The policy's `tests` check that SMB (445), RDP (3389) and 2222 stay closed unless you list them. 2222 opens only
+  with `dev_pc_control_tailnet` ([Over the tailnet](#-over-the-tailnet-pc-already-on)), and never for `tag:dev-wsl`.
 
 ---
 
@@ -307,6 +313,7 @@ Nothing starts WSL at boot, and the PC isn't kept awake. Two things have to happ
 |---|---|---|
 | **By hand** | You: at the PC, or Chrome Remote Desktop | Open a WSL terminal and leave it open (or run `wsl.exe -d <Distro> --exec sleep infinity` in a minimised window) |
 | **On the home LAN** | `pc.ps1 start` | `pc.ps1 wsl-open`, which starts the same "HomeLab WSL" task ([From the home LAN](#-from-the-home-lan-until-the-relay)) |
+| **Offsite, PC already on** | Not possible: Wake-on-LAN needs the LAN (or the relay) | `pc.ps1 wsl-open`, over the tailnet with the `pc-ts` key ([Over the tailnet](#-over-the-tailnet-pc-already-on)) |
 | **With the relay** | `ssh wol-relay pc-start` | `ssh wol-relay wsl-open`, which starts the on-demand task "HomeLab WSL" ([Relay design](#️-relay-design-pi-zero-w-not-bought-yet)) |
 
 `<Distro>` is the WSL distro's name from `wsl -l -v` (the default here is `Ubuntu`).
@@ -395,7 +402,8 @@ or the MAC in `pc.json` belongs to an adapter that isn't connected right now (fo
    It's safe to re-run, and re-running it is how you update `pc-control.ps1` or add a key. It sets up:
    - **OpenSSH Server on 2222**, started automatically, with `PasswordAuthentication no`, `AllowUsers <you>` and
      `AllowTcpForwarding no`. Its firewall rule allows the **home LAN's CIDR only**, not `LocalSubnet`, which would
-     also cover the Tailscale adapter's range. The tailnet policy keeps 2222 closed as well.
+     also cover the Tailscale adapter's range. The tailnet policy keeps 2222 closed as well, unless you turn on
+     [Over the tailnet](#-over-the-tailnet-pc-already-on), which adds a separate rule and key for the laptop.
    - **`C:\HomeLab`**, writable only by Administrators and SYSTEM, holding `pc-control.ps1`, `pc-control.json`
      (the distro) and `pc-control.log`. It's locked down because the SSH key runs the script elevated, and anything
      unelevated (WSL included) must not be able to rewrite it.
@@ -420,6 +428,85 @@ or the MAC in `pc.json` belongs to an adapter that isn't connected right now (fo
 > `administrators_authorized_keys`: the relay's `pc` user (key + TOTP) replaces it.
 
 ---
+
+## 🌐 Over the tailnet (PC already on)
+
+When you're away from home and the PC is on (`dev-pc` shows online in `tailscale status`), `pc.ps1` can still start
+and stop WSL. If it doesn't find the PC on the local network, it connects to `dev-pc:2222` over the tailnet with a
+**second key, `pc-ts`**. That key can only run three actions:
+
+| Over the tailnet | Home LAN only |
+|---|---|
+| `status`, `wsl-open`, `wsl-close` | `start` (Wake-on-LAN), `sleep`, `restart`, `shutdown` |
+
+```powershell
+.\scripts\laptop\pc.ps1 wsl-open   # "pc: not on the home LAN, using the tailnet (dev-pc)"   (pc-ts passphrase)
+ssh dev-wsl                        # key + TOTP, as always
+.\scripts\laptop\pc.ps1 wsl-close  # (pc-ts passphrase)
+```
+
+`-Via lan` or `-Via tailnet` forces one path. It can't wake a PC that's off: that still needs the home LAN or the
+relay.
+
+**What enforces the limit.** The PC enforces it, not `pc.ps1`. The `pc-ts` line in `administrators_authorized_keys`
+is
+
+```text
+restrict,from="<laptop tailnet IP>/32",command="powershell … pc-control.ps1 -Scope tailnet" ssh-ed25519 …
+```
+
+so whatever the client sends, `pc-control.ps1` runs with the `tailnet` allow-list. Anything else is refused, logged
+and alerted. The layers, outside in:
+
+1. **Tailnet:** device approval and node-key expiry. The ACL `autogroup:admin → tag:dev-pc:2222` exists only with
+   `dev_pc_control_tailnet: true`, and the policy `tests` check that `tag:dev-wsl` can't reach 2222.
+2. **Windows Firewall:** `HomeLab-sshd-2222-tailnet` allows 2222 on the Tailscale adapter from the laptop's tailnet
+   IP only.
+3. **sshd:** key only (`PasswordAuthentication no`, `AllowUsers <you>`), and `from=` pinned to the same IP.
+4. **The key:** passphrase-protected, used for nothing else. `restrict` means no PTY and no forwarding.
+5. **The forced command:** the scope is fixed per key, and actions match exactly (case-sensitive, no arguments).
+6. **Detection:** every action and every refusal posts to Discord as `🖥 [dev-pc] tailnet …`, and goes to
+   `C:\HomeLab\pc-control.log`.
+
+> [!NOTE]
+> **No TOTP here, on purpose** (same reason as the LAN key: Windows OpenSSH can't ask for a second factor). The worst
+> a stolen, unlocked laptop with the `pc-ts` passphrase can do is start or stop WSL. Getting **into** WSL still takes
+> the dev-wsl key and a TOTP code, and the Discord alert tells you it happened. Stronger options, if you want them
+> later: a TOTP check inside `pc-control.ps1` (`ssh -t`, secret in `C:\HomeLab`), or the relay.
+
+<details>
+<summary><b>One-time setup</b></summary>
+
+Needs the [home LAN setup](#-from-the-home-lan-until-the-relay) first (sshd on 2222 and the tasks).
+
+1. **On the laptop**, a separate key, with its own strong passphrase:
+
+   ```powershell
+   ssh-keygen -t ed25519 -f $HOME\.ssh\pc-ts -C "laptop → pc (tailnet)"
+   tailscale ip -4      # the laptop's tailnet IP, for step 2
+   ```
+
+   Add it to `~\.homelab\pc.json`: `"tailnetKey": "~/.ssh/pc-ts"` (and `"tailnetHost"` if Windows isn't `dev-pc`).
+2. **On the PC**, in **admin PowerShell**, from the repo:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\windows\Install-PcControl.ps1 `
+     -TailnetKey "<contents of pc-ts.pub>" -TailnetFrom <laptop tailnet IP> -SetWebhook
+   ```
+
+   - `-SetWebhook` asks for a Discord webhook URL (a dedicated one is best, like the per-sender webhooks in
+     `group_vars/all/main.yml`). It's stored in `C:\HomeLab\pc-control.webhook`, readable only by Administrators and
+     SYSTEM, not by Users like the rest of `C:\HomeLab`. Leave it out on later re-runs to keep the saved URL.
+   - Re-running without `-TailnetKey` keeps the tailnet key and firewall rule. To remove them, delete the `pc-ts`
+     line from `administrators_authorized_keys` and run
+     `Remove-NetFirewallRule -Name HomeLab-sshd-2222-tailnet`.
+   - If the laptop's tailnet IP ever changes (a re-added device gets a new one), re-run with the new `-TailnetFrom`.
+3. **The policy:** in WSL, set `dev_pc_control_tailnet: true` in `overrides.yml`, then run `tailscale_admin.yml`
+   (validate and diff), then again with `-e confirm=true`.
+4. **Check** from off the home LAN (a phone hotspot will do): `pc.ps1 status`, then
+   `Test-RemoteAccess.ps1 -PcControlTailnet`.
+
+</details>
 
 ## 🚶 Day to day
 
@@ -469,6 +556,12 @@ What a successful login can reach, so you know what to rotate:
   from WSL day to day. Over the tailnet, Windows itself exposes only `dev_pc_ports`.
 - **The laptop's `pc-lan` key** (until the relay): from the home LAN only, the six `pc-control.ps1` actions. At
   worst, the PC gets powered on or off.
+- **The laptop's `pc-ts` key** (with `dev_pc_control_tailnet`): from the laptop's tailnet IP only, `status`,
+  `wsl-open` and `wsl-close`. At worst, WSL gets started (still behind key + TOTP) or stopped under you. Each use
+  posts to Discord.
+- **pc-control itself** runs elevated on Windows, so a bug in `pc-control.ps1` would be admin code execution for
+  whoever holds a key. That's why it matches actions exactly and parses no arguments, why `C:\HomeLab` is writable
+  only by Administrators, and why `tag:dev-wsl` can't reach 2222.
 - **The relay:** only the six commands. The laptop's login there has no shell and no sudo
   ([Relay design](#the-pieces)).
 
@@ -479,12 +572,13 @@ From your phone, as soon as you notice:
 1. **Tailscale admin console → remove the laptop.** It loses tailnet access at once. Its open SSH sessions stall,
    and sshd drops them within about 3 minutes (`ClientAliveInterval 60`, `ClientAliveCountMax 3`).
 2. **Your IdP:** sign out all sessions and change the password.
-3. **Look for logins you didn't make:** the login alerts, and `journalctl -u ssh` / `last` on dev-wsl and the relay.
+3. **Look for logins you didn't make:** the login alerts (and `🖥 [dev-pc]` pc-control alerts), and
+   `journalctl -u ssh` / `last` on dev-wsl and the relay.
 
 Back at the PC:
 
-4. Remove the laptop's keys from `~/.ssh/authorized_keys` on dev-wsl and the relay, and its `pc-lan` key from
-   `C:\ProgramData\ssh\administrators_authorized_keys` on the PC. Re-enrol TOTP
+4. Remove the laptop's keys from `~/.ssh/authorized_keys` on dev-wsl and the relay, and its `pc-lan` and `pc-ts`
+   keys from `C:\ProgramData\ssh\administrators_authorized_keys` on the PC. Re-enrol TOTP
    (`google-authenticator`) only if the phone was lost too.
 5. **If anyone got in**, treat everything dev-wsl holds as exposed and rotate it: the vault password and its
    secrets, the nodes' SSH key, cluster credentials, the age keys (yours and Flux's), the Tailscale OAuth clients, and the Cloudflare
@@ -534,7 +628,19 @@ From the home LAN (`pc.ps1`):
 - [x] The `pc-lan` key is refused for anything off the allow-list: `ssh -p 2222 -i ~/.ssh/pc-lan <user>@<pc ip>
   whoami` prints `refused`, and the attempt shows in `C:\HomeLab\pc-control.log`.
 - [x] Windows sshd on 2222 refuses password logins (`ssh -o PubkeyAuthentication=no -p 2222 <user>@<pc ip>`).
-- [x] From the laptop over the tailnet, `dev-pc:2222` is closed.
+- [x] From the laptop over the tailnet, `dev-pc:2222` is closed (until `dev_pc_control_tailnet` is turned on).
+
+Over the tailnet (`dev_pc_control_tailnet: true`; 🤖 = `Test-RemoteAccess.ps1 -PcControlTailnet`):
+
+- [ ] Off the home LAN with the PC on, `pc.ps1 status` and `wsl-open` work over the tailnet, then `ssh dev-wsl`
+  connects.
+- [ ] Off the home LAN, `pc.ps1 shutdown` stops at "home-LAN only" in the script.
+- [ ] 🤖 The `pc-ts` key is refused for `shutdown` and `whoami` by the PC itself.
+- [ ] 🤖 `dev-pc:2222` is open from the laptop, and 445 / 3389 still time out.
+- [ ] From WSL, `nc -zv dev-pc 2222` times out (the policy test also checks this).
+- [ ] On the home LAN, `ssh -p 2222 -i ~/.ssh/pc-ts <user>@<pc LAN ip> status` is refused (`from=` is the tailnet IP).
+- [ ] Every action, and every refusal, posts a `🖥 [dev-pc]` Discord alert.
+- [ ] `C:\HomeLab\pc-control.webhook` can't be read from an unelevated PowerShell (`Get-Content` is denied).
 
 Once the relay exists (all from offsite, not just the LAN):
 

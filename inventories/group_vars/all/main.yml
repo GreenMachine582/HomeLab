@@ -41,6 +41,12 @@ dev_wsl_user: "{{ lookup('ansible.builtin.env', 'USER') }}"
 # Set in overrides.yml (tailscale/policy.hujson.j2, docs/REMOTE_ACCESS.md).
 dev_pc_ports: [8096]
 
+# Your devices may reach pc-control (Windows sshd on 2222) over the tailnet, to
+# run status, wsl-open and wsl-close while the PC is on. The PC also needs the
+# pc-ts key and its firewall rule (Install-PcControl.ps1 -TailnetKey). Set to
+# true in overrides.yml (docs/REMOTE_ACCESS.md "Over the tailnet").
+dev_pc_control_tailnet: false
+
 # ── System ────────────────────────────────────────────────────────────────────
 ssh_port: 22
 fallback_ssh_port: 22
