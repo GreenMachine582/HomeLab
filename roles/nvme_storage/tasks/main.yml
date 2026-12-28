@@ -1,7 +1,7 @@
 ---
 # roles/nvme_storage/tasks/main.yml
 #
-# Mounts the NVMe drive on data-tier nodes (currently homelab-data-01) at
+# Mounts the NVMe drive on data-tier nodes (currently rpi-03) at
 # nvme_mount_point, formatting it only if it has no filesystem yet -- never
 # reformats a device that already has one, so this is safe to re-run against
 # a node that already holds real Postgres/Redis data.

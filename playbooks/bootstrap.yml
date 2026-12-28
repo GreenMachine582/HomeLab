@@ -2,8 +2,7 @@
 # playbooks/bootstrap.yml
 #
 # Bootstraps Kubernetes nodes (inventories/k8s.yml) from WSL on the main PC.
-# Replaces bootstrap_edge.yml/bootstrap_node.yml for the k8s design: no edge
-# node, no Infisical. Secrets come straight from vault.yml.
+# Secrets come straight from vault.yml.
 #
 #   ansible-playbook playbooks/bootstrap.yml --limit laptop-01
 #
@@ -143,11 +142,13 @@
   post_tasks:
     - name: "Notify | Discord, bootstrap complete"
       ansible.builtin.uri:
-        url: "{{ notify_discord_webhook }}"
+        url: "{{ notify_discord_webhook_bootstrap }}"
         method: POST
         body_format: json
         body:
           content: "✅ [Bootstrap] {{ inventory_hostname }} bootstrap.yml finished."
+          allowed_mentions:
+            parse: []
         status_code: 204
       become: false
       ignore_errors: true

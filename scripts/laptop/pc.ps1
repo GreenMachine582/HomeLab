@@ -8,7 +8,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\laptop\pc.ps1 wsl-open
 #
 # Config: ~\.homelab\pc.json, e.g.
-#   { "mac": "AA-BB-CC-DD-EE-FF", "user": "chad", "key": "~/.ssh/pc-lan" }
+#   { "mac": "AA-BB-CC-DD-EE-FF", "user": "<you>", "key": "~/.ssh/pc-lan" }
 
 param(
     [Parameter(Mandatory = $true)]

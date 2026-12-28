@@ -147,7 +147,7 @@ ansible-playbook playbooks/controller.yml -K --tags ssh_ca   # creates .ssh/home
 ansible-playbook playbooks/bootstrap.yml                     # installs the CA public key on the nodes
 ```
 
-Back up `.ssh/homelab-user-ca` and its passphrase offline, next to the age key. To test it:
+Back up `.ssh/homelab-user-ca` and its passphrase offline, next to the age recovery key. To test it:
 1. `ssh-keygen -t ed25519 -f /tmp/bg`.
 2. Run `scripts/sign-breakglass.sh +5m`, paste `/tmp/bg.pub`, and save the output as `/tmp/bg-cert.pub`.
 3. `ssh -i /tmp/bg -p <ssh_port> admin@<node>`.

@@ -197,8 +197,9 @@ flux get kustomizations
 ```
 
 `flux_bootstrap.yml`:
-1. Checks that `~/.config/sops/age/keys.txt` holds the key `.sops.yaml` encrypts to (`sops_age_recipient`).
-2. Creates the `sops-age` secret in `flux-system`.
+1. Checks that `~/.config/sops/age/flux.agekey` (`flux_age_key_file`, mode 0600) holds exactly the keys in
+   `flux_age_recipients`, and no others. The whole file is uploaded, so your own key must never be in it.
+2. Creates the `sops-age` secret in `flux-system` from that file.
 3. Applies `gotk-components.yaml` and then `gotk-sync.yaml` from `main`.
 4. Waits until the `flux-system` and `apps` Kustomizations are Ready.
 
@@ -225,6 +226,38 @@ On a running cluster `cluster.yml` refuses a `k8s_version` that differs from wha
 setup"). Its version and the per-architecture SHA-256 from the release notes are pinned in `group_vars/k8s.yml`.
 Keep the version the same as the cloudflared image in homelab-cluster. Install or upgrade with
 `controller.yml -K --tags cloudflared`.
+
+### 🗝️ Age keys
+
+homelab-cluster's secrets are encrypted to three post-quantum age keys (`age1pq1…`, made by age 1.4's `age-keygen`).
+None of them goes in git.
+
+| Key | Where it lives | Used for |
+|---|---|---|
+| **Flux** | `~/.config/sops/age/flux.agekey` in WSL (`flux_age_key_file`), and the `sops-age` secret | Flux decrypting in the cluster |
+| **Yours** | `~/.config/sops/age/keys.txt` in WSL | `sops` decrypting and editing |
+| **Recovery** | Offline only, passphrase-encrypted; the passphrase is in the password manager | Rebuilding if WSL is lost |
+
+- `flux.agekey` holds only Flux's keys, because `flux_bootstrap.yml` uploads the whole file. The play stops if it holds
+  anything other than `flux_age_recipients`.
+- **Backups:** the recovery key, plus a copy of `keys.txt` and `flux.agekey` encrypted to the recovery key, sit in two
+  places, one off-site (a cloud folder and a USB stick). Make a new encrypted copy whenever either file changes.
+- The original classical key (X25519, `age19k96…`) was retired on 26 Dec 2026, when everything moved to these keys.
+  Its old ciphertext is still in git history, which is why the secret values themselves get replaced as well.
+
+**Changing Flux's key** (also how the post-quantum move runs):
+1. HomeLab PR: add the new public key to `flux_age_recipients`, next to the old one.
+2. In WSL: `cat flux-new.agekey >> ~/.config/sops/age/flux.agekey`, then `ansible-playbook playbooks/flux_bootstrap.yml`.
+   Flux now holds both keys.
+3. homelab-cluster PR: put the new recipients in `.sops.yaml`, then re-encrypt every file to them, with a new data key:
+   ```bash
+   for f in $(git ls-files '*.sops.yaml' | grep -vx .sops.yaml); do sops updatekeys -y "$f" && sops rotate -i "$f"; done
+   ```
+   Flux can decrypt with either key, so merging is safe. Check `flux get kustomizations` shows Ready.
+4. HomeLab PR: remove the old key from `flux_age_recipients`. In WSL, rewrite `flux.agekey` to hold only the new key,
+   then run `flux_bootstrap.yml` again.
+
+Re-encrypting protects new commits only: old ciphertext stays in git history, so replace the secret values afterwards.
 
 ---
 

@@ -253,7 +253,7 @@ if $DO_PULL; then
 fi
 
 if [[ -z "${ANSIBLE_VAULT_PASSWORD_FILE:-}" ]]; then
-  warn "ANSIBLE_VAULT_PASSWORD_FILE isn't set (BOOTSTRAP.md § 1.9); a play that reads the vault will fail."
+  warn "ANSIBLE_VAULT_PASSWORD_FILE isn't set (CLAUDE.md "Secrets"); a play that reads the vault will fail."
 elif [[ ! -r "$ANSIBLE_VAULT_PASSWORD_FILE" ]]; then
   die "Pre-checks" "ANSIBLE_VAULT_PASSWORD_FILE ($ANSIBLE_VAULT_PASSWORD_FILE) isn't readable."
 fi

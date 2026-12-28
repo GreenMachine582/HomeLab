@@ -4,7 +4,7 @@
 
 # List of UFW rules to apply. Each entry supports: port, proto, src, comment.
 # Passed from the playbook as: firewall_rules: "{{ ufw_rules }}"
-# group_vars/edge.yml and group_vars/svc.yml define the real lists.
+# bootstrap.yml and cluster.yml define the real lists.
 firewall_rules: []
 
 # SSH port to always allow (also used for the rollback-safety wait_for check).

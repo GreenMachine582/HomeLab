@@ -1,7 +1,6 @@
 ---
 # host_vars/rpi-03.yml
-# Data node: Pi 5 8GB + 2TB NVMe (arm64, Raspberry Pi OS trixie). Was
-# homelab-data-01; the bootstrap renames it.
+# Data node: Pi 5 8GB + 2TB NVMe (arm64, Raspberry Pi OS trixie).
 
 # Uncomment if the user created at imaging isn't "admin".
 # bootstrap_user: <imager-user>

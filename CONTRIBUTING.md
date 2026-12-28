@@ -2,6 +2,8 @@
 
 How changes get into HomeLab. The same rules apply in
 [homelab-cluster](https://github.com/GreenMachine582/homelab-cluster/blob/main/CONTRIBUTING.md).
+Who can do what, and who grants and removes access:
+[🪪 Access](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/ACCESS.md).
 
 **Quick links:** [🔀 Flow](#-flow) · [🔀 Branches](#-branches) · [📬 Pull requests](#-pull-requests) ·
 [🚢 Releasing](#-releasing) · [💻 Where to work](#-where-to-work) · [✍️ Commit messages](#️-commit-messages) ·
@@ -75,7 +77,7 @@ explaining what to change.
 
 ### PR titles
 
-PR titles are Conventional Commits too, such as `feat: add the folder picker`, checked the same way as the commits.
+PR titles are **not** Conventional Commits: write a plain sentence, such as `Add the folder picker`. The merge commit carries the title, and release-please reads a conventional line there as one more change, so a `feat: …` title would list that change twice. GitHub suggests a one-commit PR's subject as its title, so rewrite it. Release PRs (`release: …`, `chore(main): release …`) are allowed.
 <!-- <<< repo-kit: pull-requests -->
 
 <!-- >>> repo-kit: chained-prs -->
@@ -151,7 +153,8 @@ Co-Authored-By: …            (optional trailers)
 - **subject**: imperative or descriptive, no trailing period. The whole first line is at most **100 characters**.
 - **`!`** after the type or scope marks a breaking change, for example a variable that must now be set in
   `overrides.yml`: `feat(k8s)!: require k8s_api_client_ip`.
-- **The PR title follows the same format.** PRs merge with a merge commit, which carries the title.
+- **The PR title doesn't.** It's plain English, such as `Add the secrets guard`. PRs merge with a merge commit
+  whose body is the title, and a conventional title would list the change twice in the changelog.
 
 <details>
 <summary><b>Types</b></summary>
@@ -186,7 +189,7 @@ fix(cluster_status): tell "site route off" from a broken Gateway
 <details>
 <summary><b>The <code>commit-style</code> check</b></summary>
 
-`.github/workflows/commit-style.yml` runs on every PR. Its `commit-style` job checks the PR title and each
+`.github/workflows/commit-style.yml` runs on every PR. Its `commit-style` job checks each
 non-merge commit in the PR, and is a required status check on `main` (`[checks].required` in
 `.repo-kit.toml`), next to repo-kit's `pr-checks / commits` and `pr-checks / pr-title`. GitHub's own `Merge pull request …` / `Merge branch …`
 commits and `git revert`'s `Revert "…"` are exempt. Commits from before the check aren't re-checked.

@@ -11,11 +11,11 @@ release_type = "simple"
 
 [checks]
 # HomeLab's own CI jobs, required next to pr-checks / * on the dev and main rulesets.
-required = ["commit-style", "cloudflared-sums"]
-# PR titles stay Conventional Commits, as commit-style already demands and as Renovate writes them
-# (pr-title only exempts Dependabot). The cost: a merge commit's body repeats a PR's change for
-# release-please, so a feat/fix title can list that change twice in the changelog.
-pr_title = "conventional"
+required = ["commit-style", "cloudflared-sums", "secrets-guard"]
+# PR titles are plain English, never Conventional Commits. PRs merge with a merge commit whose body is
+# the PR title, and release-please reads that body: a `feat:` title would list the change a second
+# time next to the branch's own commits. Renovate's titles are set plainly in renovate.json5 (prTitle).
+pr_title = "not-conventional"
 
 [tasks]
 # Open work lives in tasks.toml; TODO.md holds its generated view (docs/tasks.md).

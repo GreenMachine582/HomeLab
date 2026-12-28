@@ -1,6 +1,6 @@
 ---
 # roles/nvme_storage/defaults/main.yml
-# Overridable per-host, e.g. inventories/host_vars/homelab-data-01.yml.
+# Overridable per-host, e.g. inventories/host_vars/rpi-03.yml.
 
 nvme_device: /dev/nvme0n1
 nvme_mount_point: /mnt/nvme

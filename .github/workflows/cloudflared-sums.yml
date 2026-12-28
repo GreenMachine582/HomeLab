@@ -1,10 +1,12 @@
 name: cloudflared sums
 
-# cloudflared publishes no checksums file, so cloudflared_sha256 in
-# group_vars/k8s.yml is pinned by hand, and a version bump without the sums
-# breaks controller.yml (#29). This checks the sums against GitHub's asset
-# digests for cloudflared_version on every PR. Required status check on the
-# main ruleset ([checks].required in .repo-kit.toml): cloudflared-sums.
+# cloudflared and age publish no checksums file, so cloudflared_sha256 and
+# age_sha256 in group_vars/k8s.yml are pinned by hand, and a version bump
+# without the sums breaks controller.yml (#29). This checks the sums against
+# GitHub's asset digests for cloudflared_version and age_version on every PR.
+# Required status check on the main ruleset ([checks].required in
+# .repo-kit.toml): cloudflared-sums. The names stay cloudflared's, so that
+# check and cloudflared-sums-commit.yml keep matching.
 #
 # It only checks. On a mismatch it fails and prints the right sums; on a
 # Renovate branch, cloudflared-sums-commit.yml (workflow_run of this one, run
@@ -29,31 +31,43 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
-      - name: Check cloudflared_sha256
+      - name: Check cloudflared_sha256 and age_sha256
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref }}
         run: |
           set -euo pipefail
           f=inventories/group_vars/k8s.yml
-          v=$(sed -n 's/^cloudflared_version: "\(.*\)"$/\1/p' "$f")
-          digest() {
-            gh api "repos/cloudflare/cloudflared/releases/tags/$v" \
-              --jq ".assets[] | select(.name == \"cloudflared-linux-$1\") | .digest | sub(\"^sha256:\"; \"\")"
-          }
-          amd64=$(digest amd64)
-          arm64=$(digest arm64)
-          [[ $amd64 =~ ^[0-9a-f]{64}$ && $arm64 =~ ^[0-9a-f]{64}$ ]] \
-            || { echo "::error::No sha256 asset digests for cloudflared $v"; exit 1; }
+          bad=0
+          # Per tool: its repo, release tag and asset name; VER is the version,
+          # ARCH amd64 or arm64.
+          while read -r tool repo tag asset; do
+            v=$(sed -n "s/^${tool}_version: \"\(.*\)\"$/\1/p" "$f")
+            [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected ${tool}_version: $v"; exit 1; }
+            digest() {
+              local name=${asset//VER/$v}
+              gh api "repos/$repo/releases/tags/${tag//VER/$v}" \
+                --jq ".assets[] | select(.name == \"${name//ARCH/$1}\") | .digest | sub(\"^sha256:\"; \"\")" </dev/null
+            }
+            amd64=$(digest amd64)
+            arm64=$(digest arm64)
+            [[ $amd64 =~ ^[0-9a-f]{64}$ && $arm64 =~ ^[0-9a-f]{64}$ ]] \
+              || { echo "::error::No sha256 asset digests for $tool $v"; exit 1; }
 
-          sed -i -E "/^cloudflared_sha256:/,/^  arm64:/{s/^(  amd64: ).*/\1$amd64/;s/^(  arm64: ).*/\1$arm64/}" "$f"
-          if git diff --quiet -- "$f"; then
-            echo "ok  cloudflared $v: amd64 $amd64, arm64 $arm64"
-            exit 0
-          fi
+            sed -i -E "/^${tool}_sha256:/,/^  arm64:/{s/^(  amd64: ).*/\1$amd64/;s/^(  arm64: ).*/\1$arm64/}" "$f"
+            if git diff --quiet -- "$f"; then
+              echo "ok  $tool $v: amd64 $amd64, arm64 $arm64"
+            else
+              echo "::error::${tool}_sha256 doesn't match $tool $v. Set amd64: $amd64, arm64: $arm64"
+              git checkout -q -- "$f"
+              bad=1
+            fi
+          done <<'TOOLS'
+          cloudflared cloudflare/cloudflared VER cloudflared-linux-ARCH
+          age FiloSottile/age vVER age-vVER-linux-ARCH.tar.gz
+          TOOLS
 
-          echo "::error::cloudflared_sha256 doesn't match cloudflared $v. Set amd64: $amd64, arm64: $arm64"
-          if [[ $BRANCH == renovate/* ]]; then
+          if (( bad )) && [[ $BRANCH == renovate/* ]]; then
             echo "::notice::cloudflared-sums-commit.yml commits these sums to $BRANCH as gth-pr-bot; the checks run again on that commit."
           fi
-          exit 1
+          exit "$bad"

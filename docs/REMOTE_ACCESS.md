@@ -461,7 +461,8 @@ lingering shared connection would let malware on the laptop run commands without
 What a successful login can reach, so you know what to rotate:
 
 - **dev-wsl** is the homelab's Ansible controller: `vault.yml` and `.vault_pass`, the nodes' SSH key, the kubeconfig,
-  the SOPS age key, and the break-glass CA (passphrase-protected). `sudo` in WSL keeps its password; never make it
+  your SOPS age key and Flux's, and the break-glass CA (passphrase-protected). The age recovery key is
+  offline only. `sudo` in WSL keeps its password; never make it
   NOPASSWD.
 - **Windows:** WSL interop lets anything in WSL run Windows programs as your (admin) Windows account and read all of
   `C:`. **Known risk, kept on deliberately**: disabling it (`[interop] enabled=false`) would break Windows tools
@@ -486,7 +487,7 @@ Back at the PC:
    `C:\ProgramData\ssh\administrators_authorized_keys` on the PC. Re-enrol TOTP
    (`google-authenticator`) only if the phone was lost too.
 5. **If anyone got in**, treat everything dev-wsl holds as exposed and rotate it: the vault password and its
-   secrets, the nodes' SSH key, cluster credentials, the age key, the Tailscale OAuth clients, and the Cloudflare
+   secrets, the nodes' SSH key, cluster credentials, the age keys (yours and Flux's), the Tailscale OAuth clients, and the Cloudflare
    token (homelab-cluster `docs/SECRETS.md` has the recreate steps). Check Windows too, given interop.
 6. A replacement laptop gets **new** keys, then device approval as usual.
 

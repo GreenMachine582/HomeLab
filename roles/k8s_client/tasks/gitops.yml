@@ -1,21 +1,21 @@
 ---
 # roles/k8s_client/tasks/gitops.yml
-# flux CLI, sops and cloudflared, checksum-verified and versioned under /opt
-# like cilium-cli, plus age from apt. Used for homelab-cluster (Flux, SOPS
-# secrets, the Cloudflare tunnel).
+# flux CLI, sops, age and cloudflared, checksum-verified and versioned under
+# /opt like cilium-cli. Used for homelab-cluster (Flux, SOPS secrets, the
+# Cloudflare tunnel).
 
 - name: "Client | Work out the architecture"
   ansible.builtin.set_fact:
     _gitops_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
-  tags: [client, flux, sops, cloudflared]
+  tags: [client, flux, sops, age, cloudflared]
 
-- name: "Client | age"
+# Distro age is older than 1.4 (no post-quantum keys by default); remove it
+# so /usr/bin/age can't stand in for the pinned release below.
+- name: "Client | Remove age from apt"
   ansible.builtin.apt:
     name: age
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-  tags: [client, sops]
+    state: absent
+  tags: [client, sops, age]
 
 - name: "Client | Create tool directories"
   ansible.builtin.file:
@@ -27,8 +27,9 @@
   loop:
     - "/opt/flux/v{{ flux_version }}"
     - "/opt/sops/v{{ sops_version }}"
+    - "/opt/age/v{{ age_version }}"
     - "/opt/cloudflared/v{{ cloudflared_version }}"
-  tags: [client, flux, sops, cloudflared]
+  tags: [client, flux, sops, age, cloudflared]
 
 - name: "Client | Download flux {{ flux_version }}"
   ansible.builtin.get_url:
@@ -54,6 +55,24 @@
     mode: "0755"
   tags: [client, sops]
 
+# No checksums file is published (only sigsum .proof files); the pinned sums
+# are GitHub's asset digests. The tarball unpacks to age/{age,age-keygen,age-inspect}.
+- name: "Client | Download age {{ age_version }}"
+  ansible.builtin.get_url:
+    url: "https://github.com/FiloSottile/age/releases/download/v{{ age_version }}/age-v{{ age_version }}-linux-{{ _gitops_arch }}.tar.gz"
+    checksum: "sha256:{{ age_sha256[_gitops_arch] }}"
+    dest: "/opt/age/v{{ age_version }}/age-v{{ age_version }}-linux-{{ _gitops_arch }}.tar.gz"
+    mode: "0644"
+  tags: [client, sops, age]
+
+- name: "Client | Unpack age"
+  ansible.builtin.unarchive:
+    src: "/opt/age/v{{ age_version }}/age-v{{ age_version }}-linux-{{ _gitops_arch }}.tar.gz"
+    dest: "/opt/age/v{{ age_version }}"
+    remote_src: true
+    creates: "/opt/age/v{{ age_version }}/age/age"
+  tags: [client, sops, age]
+
 # No checksums file is published; the pinned sums come from the release notes.
 - name: "Client | Download cloudflared {{ cloudflared_version }}"
   ansible.builtin.get_url:
@@ -63,7 +82,7 @@
     mode: "0755"
   tags: [client, cloudflared]
 
-- name: "Client | Put flux, sops and cloudflared on the PATH"
+- name: "Client | Put flux, sops, age and cloudflared on the PATH"
   ansible.builtin.file:
     src: "{{ item.src }}"
     dest: "/usr/local/bin/{{ item.name }}"
@@ -72,7 +91,10 @@
   loop:
     - { name: flux, src: "/opt/flux/v{{ flux_version }}/flux" }
     - { name: sops, src: "/opt/sops/v{{ sops_version }}/sops" }
+    - { name: age, src: "/opt/age/v{{ age_version }}/age/age" }
+    - { name: age-keygen, src: "/opt/age/v{{ age_version }}/age/age-keygen" }
+    - { name: age-inspect, src: "/opt/age/v{{ age_version }}/age/age-inspect" }
     - { name: cloudflared, src: "/opt/cloudflared/v{{ cloudflared_version }}/cloudflared" }
   loop_control:
     label: "{{ item.name }}"
-  tags: [client, flux, sops, cloudflared]
+  tags: [client, flux, sops, age, cloudflared]

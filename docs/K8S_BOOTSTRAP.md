@@ -23,7 +23,7 @@ Everything runs from **WSL on the main PC**, in the `~/homelab` clone. It's the 
 | `rpi-02`       | Worker, Pi 4 8 GB, Argon ONE V2 | Raspberry Pi OS Lite (trixie) | `admin` | Joined 15 Oct        |
 
 Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_control_plane`, `k8s_workers`, plus
-`k8s_data` for the database node. They're deliberately not called `data`/`svc`, so the legacy group vars never apply.
+`k8s_data` for the database node. They're deliberately not called `data`/`svc`.
 
 ---
 
@@ -49,9 +49,11 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
      node bootstrapped as root; a password set at install or by hand is kept.
    - `vault_tailscale_oauth_client_id` / `_secret`: OAuth client with Auth Keys (write) and Devices (read), tag
      `tag:homelab`
-   - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications
-
-   `vault_deploy_ssh_pubkey` isn't used by k8s nodes.
+   - `vault_discord_alerts_webhook`: boot/shutdown/SSH-login notifications. Optional per-sender entries, added with `ansible-vault edit`; each falls back to the shared webhook when absent:
+     `vault_discord_webhook_node_boot` (boot and shutdown), `vault_discord_webhook_ssh_logins`,
+     `vault_discord_webhook_etcd_backup`, `vault_discord_webhook_site_power`, `vault_discord_webhook_wol`,
+     `vault_discord_webhook_ansible` (run summaries) and `vault_discord_webhook_bootstrap`. They feed the
+     `notify_discord_webhook_*` variables in `group_vars/all/main.yml`.
 4. **Install user**: the playbook first logs in as `bootstrap_user` (default `admin`) with a password and needs `sudo`.
    - If you created a different user, set `bootstrap_user` in `host_vars/<node>.yml`.
    - **Root** (`bootstrap_user: root`, used by laptop-01): Debian refuses root password logins over SSH by default.
