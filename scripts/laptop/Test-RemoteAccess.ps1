@@ -64,7 +64,8 @@ if ($status) {
 Write-Host 'Ports over the tailnet' -ForegroundColor White
 Write-Result (Test-TcpPort $WslHost 22) "${WslHost}:22 is open"
 foreach ($port in $DevPcPorts) {
-    Write-Result (Test-TcpPort $PcHost $port) "${PcHost}:$port is open (dev_pc_ports)"
+    # A fail can also mean nothing on Windows is listening on that port right now.
+    Write-Result (Test-TcpPort $PcHost $port) "${PcHost}:$port is open (dev_pc_ports; needs something listening on it)"
 }
 # SMB, RDP and pc-control's sshd must stay closed unless listed or turned on.
 $openOnPurpose = @($DevPcPorts) + $(if ($PcControlTailnet) { @(2222) } else { @() })
@@ -78,10 +79,14 @@ if ($PcControlTailnet) {
     $pcConfig = Get-Content (Join-Path $HOME '.homelab\pc.json') -Raw | ConvertFrom-Json
     $tsKey = $pcConfig.tailnetKey -replace '^~', $HOME
     # A power action and an arbitrary command must both be refused by pc-control.ps1's tailnet scope.
+    # Not captured: piping or redirecting Windows ssh breaks its passphrase prompt, and the login never
+    # completes. Its output shows on the console; pc-control.ps1 exits 2 on a refusal, which ssh passes
+    # back (its own errors are 255).
     foreach ($cmd in @('shutdown', 'whoami')) {
-        $out = & ssh -p 2222 -i $tsKey -o IdentitiesOnly=yes -o HostKeyAlias=dev-pc-lan -o ConnectTimeout=10 `
-            "$($pcConfig.user)@$PcHost" $cmd 2>&1 | Out-String
-        Write-Result ($out -match "refused: '$cmd'") "pc-ts key is refused for '$cmd' over the tailnet"
+        & ssh -p 2222 -i $tsKey -o IdentitiesOnly=yes -o HostKeyAlias=dev-pc-lan -o ConnectTimeout=10 `
+            "$($pcConfig.user)@$PcHost" $cmd
+        $code = $LASTEXITCODE
+        Write-Result ($code -eq 2) "pc-ts key is refused for '$cmd' over the tailnet (exit $code, want 2)"
     }
 }
 
