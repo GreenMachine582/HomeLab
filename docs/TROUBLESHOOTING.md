@@ -61,7 +61,7 @@ that part with `--tags ssh_config`. It needs the controller joined to the tailne
 
 ```bash
 # Test connectivity
-ansible <node> -m ping
+ansible-playbook playbooks/run.yml -e target=<node> -e cmd=true
 
 # Run with verbose output
 ansible-playbook playbooks/cluster_status.yml -vvv
@@ -69,6 +69,14 @@ ansible-playbook playbooks/cluster_status.yml -vvv
 
 Common causes: wrong `ip_*` in `overrides.yml`, SSH key not deployed to the node, the site route approved
 (see [Playbook stops: "site LAN route is approved"](#playbook-stops-site-lan-route-is-approved)).
+
+**Ad-hoc `ansible` says UNREACHABLE but playbooks work:** ad-hoc commands connect to `ansible_host`, which is the LAN
+`node_ip` (`inventories/k8s.yml`). Only playbooks run the probe (`playbooks/tasks/probe_ssh.yml`), which switches to
+the Tailscale name. Off the site LAN, use `playbooks/run.yml` instead:
+
+```bash
+ansible-playbook playbooks/run.yml -e target=rpi-02 -e cmd='uptime'
+```
 
 ---
 

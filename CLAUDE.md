@@ -73,6 +73,7 @@ ansible-playbook playbooks/bootstrap.yml --limit laptop-01   # harden a node, jo
 ansible-playbook playbooks/cluster.yml                # kubeadm + Cilium + etcd backups
 ansible-playbook playbooks/flux_bootstrap.yml         # install or repair Flux
 ansible-playbook playbooks/cluster_status.yml         # read-only health report, safe any time
+ansible-playbook playbooks/run.yml -e cmd='uptime'   # a command on the nodes; not ad-hoc ansible, which skips the probe
 scripts/monthly_patch.sh                              # monthly node patching (docs/K8S_PATCHING.md)
 
 ansible-inventory --graph                             # k8s groups and hosts

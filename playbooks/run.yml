@@ -1,0 +1,59 @@
+---
+# playbooks/run.yml
+#
+# Runs one shell command on the nodes, after the same SSH probe as every
+# other playbook. Use it instead of ad-hoc `ansible k8s -m shell`: ad-hoc
+# commands connect to ansible_host, which is the LAN node_ip, so from a
+# controller off the site LAN they come back UNREACHABLE. The probe
+# (tasks/probe_ssh.yml) picks the Tailscale name first.
+#
+#   ansible-playbook playbooks/run.yml -e cmd='uptime'
+#   ansible-playbook playbooks/run.yml -e target=rpi-03 -e cmd='df -h /mnt/nvme'
+#   ansible-playbook playbooks/run.yml -e target=k8s_workers -e run_become=true \
+#     -e cmd='systemctl is-active containerd kubelet'
+#
+# target: a host or group from inventories/k8s.yml (default k8s).
+# run_become=true runs the command as root.
+#
+# Not read-only: it runs whatever cmd says. A non-zero exit is reported,
+# not treated as a failure, so every node prints its output.
+
+- name: "Probe | Discover each node's SSH endpoint"
+  hosts: "{{ target | default('k8s') }}"
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: "Probe | Endpoint and identity (bootstrapped nodes only)"
+      ansible.builtin.include_tasks:
+        file: tasks/probe_ssh.yml
+      vars:
+        probe_allow_fresh: false
+
+- name: "Run | Command on the nodes"
+  hosts: "{{ target | default('k8s') }}"
+  become: "{{ run_become | default(false) | bool }}"
+  gather_facts: false
+
+  tasks:
+    - name: "Run | Require a command"
+      ansible.builtin.assert:
+        that:
+          - cmd is defined
+          - cmd | trim | length > 0
+        fail_msg: "Pass the command with -e cmd='...'."
+      run_once: true
+
+    - name: "Run | Command"
+      ansible.builtin.shell:
+        cmd: "{{ cmd }}"
+        executable: /bin/bash
+      register: _run
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "Run | Output"
+      ansible.builtin.debug:
+        msg: "{{ ['rc ' ~ _run.rc] + _run.stdout_lines + _run.stderr_lines }}"
