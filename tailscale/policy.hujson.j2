@@ -47,6 +47,14 @@
 		// Your devices reach only these dev ports on Windows (dev_pc_ports).
 		{"action": "accept", "src": ["autogroup:admin"], "dst": ["tag:dev-pc:{{ dev_pc_ports | join(',') }}"]},
 {% endif %}
+{% if dev_pc_control_tailnet | default(false) | bool %}
+
+		// pc-control over the tailnet (dev_pc_control_tailnet): your devices
+		// reach Windows sshd on 2222. The PC accepts only the pc-ts key there,
+		// from the laptop's tailnet IP, and runs only status, wsl-open and
+		// wsl-close. Not tag:dev-wsl: code in WSL must not reach it.
+		{"action": "accept", "src": ["autogroup:admin"], "dst": ["tag:dev-pc:2222"]},
+{% endif %}
 
 		// The admin path: your devices reach the cluster Gateway's HTTPS
 		// through laptop-01's /32 route, so auth.home (the Authentik admin
@@ -76,18 +84,23 @@
 		{
 			"src": "tag:dev-wsl",
 			"accept": ["tag:homelab:{{ ssh_port }}", "tag:homelab:6443"],
+			// pc-control runs elevated on Windows: never reachable from WSL.
+			"deny": ["tag:dev-pc:2222"],
 		},
 		{
 			"src": "tag:dev-pc",
 			"accept": ["tag:homelab:{{ ssh_port }}", "tag:homelab:6443"],
 		},
 		{
-			// Windows exposes nothing but dev_pc_ports: no SMB, RDP or sshd.
+			// Windows exposes nothing but dev_pc_ports (and 2222 with
+			// dev_pc_control_tailnet): no SMB or RDP.
 			"src": "{{ tailscale_admin_login }}",
-{% if dev_pc_ports | default([]) | length > 0 %}
-			"accept": ["tag:dev-pc:{{ dev_pc_ports | first }}"],
+{% set pc_control = [2222] if dev_pc_control_tailnet | default(false) | bool else [] %}
+{% set pc_accept = (dev_pc_ports | default([]))[:1] + pc_control %}
+{% if pc_accept | length > 0 %}
+			"accept": [{% for p in pc_accept %}"tag:dev-pc:{{ p }}", {% endfor %}],
 {% endif %}
-			"deny": [{% for p in [445, 3389, 2222] if p not in dev_pc_ports | default([]) %}"tag:dev-pc:{{ p }}", {% endfor %}],
+			"deny": [{% for p in [445, 3389, 2222] if p not in dev_pc_ports | default([]) and p not in pc_control %}"tag:dev-pc:{{ p }}", {% endfor %}],
 		},
 		{
 			"src": "tag:homelab",
