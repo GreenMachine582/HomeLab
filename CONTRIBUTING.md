@@ -7,7 +7,7 @@ Who can do what, and who grants and removes access:
 
 **Quick links:** [🔀 Flow](#-flow) · [🔀 Branches](#-branches) · [📬 Pull requests](#-pull-requests) ·
 [🚢 Releasing](#-releasing) · [💻 Where to work](#-where-to-work) · [✍️ Commit messages](#️-commit-messages) ·
-[⚙️ Ansible changes](#️-ansible-changes)
+[⚙️ Ansible changes](#️-ansible-changes) · [👥 Onboarding a co-developer](#-onboarding-a-co-developer)
 
 ---
 
@@ -207,8 +207,8 @@ the old one.
 - [ ] 🎨 Follow the surrounding style: task names `"Area | What it does"`, comments that say why, `changed_when` on
   read-only commands.
 - [ ] 🧪 Diagnostics and checks go into playbooks (`cluster_status.yml`), not one-off command lists in docs.
-- [ ] 📝 Say in the PR what a changing playbook will do to the nodes and how it was tested (`--check`, which nodes,
-  what you saw). Read-only playbooks (`cluster_status.yml`) are safe any time.
+- [ ] 📝 Say in the PR what a changing playbook will do to the nodes and what you checked (the diff, the CI results,
+  and any `--check` run from merged `main`). Read-only playbooks (`cluster_status.yml`) are safe any time.
 - [ ] 📌 Versions are pinned in `group_vars/k8s.yml`, with checksums where the download has them. A version Renovate
   should track gets a `# renovate: datasource=… depName=…` comment on the line above (`.github/renovate.json5`).
   A held version also gets a `packageRules` entry with an `allowedVersions` cap, `dependencyDashboardApproval: true`
@@ -220,3 +220,24 @@ the old one.
 > [!WARNING]
 > A free-form `shell:`/`command:` block can't contain an apostrophe, even in a comment. Ansible's argument splitter
 > reads it as an unclosed quote and refuses the whole play.
+
+---
+
+## 👥 Onboarding a co-developer
+
+The full steps, for both repos, are in
+[homelab-cluster › Onboarding a co-developer](https://github.com/GreenMachine582/homelab-cluster/blob/main/CONTRIBUTING.md#-onboarding-a-co-developer):
+the repo settings to have before the first invite, inviting, and their setup. Roles, and removing access, are in
+[🪪 Access](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/ACCESS.md). In HomeLab:
+
+- 🔑 **Rulesets:** the review on `main` is set through `.repo-kit.toml` and `rk github apply`, never only in the GitHub
+  UI, which repo-kit would undo.
+- 🌳 **Their setup:** SSH commit signing, `pre-commit install` (`.pre-commit-config.yaml`), then `rk install --hooks`
+  and one `rk wt start <type>/<desc>` per change.
+- 📝 **PR titles** are plain sentences, not Conventional Commits ([PR titles](#pr-titles)). Commits stay conventional.
+- 🐧 **No controller access:** the WSL clone, `vault.yml`, `.vault_pass`, `overrides.yml`, the SSH keys and the CA
+  stay with you. They don't run playbooks against the nodes. You do, after review.
+- 🧪 **Playbook PRs:** they fill in the [⚙️ Ansible changes](#️-ansible-changes) checklist as far as they can without
+  the nodes. You review the diff and the CI results, not by running the branch. The controller holds the keys, so it
+  runs only merged `main`, and even `--check` executes the branch's code. After merging, `git pull` on the controller,
+  run `--check`, then the real run, and say so in the PR.
