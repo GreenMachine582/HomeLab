@@ -187,6 +187,35 @@ reach it through laptop-01's subnet route.
 
 ---
 
+## 💬 Changing a Discord webhook
+
+The webhook URLs are written into scripts on the nodes and the controller, so a new vault value does nothing until you
+redeploy. A sender with no entry of its own posts to `vault_discord_alerts_webhook`, and most senders ignore a failed
+post, so check the entries first. Neither command prints a URL:
+
+```bash
+V=inventories/group_vars/all/vault.yml
+# Seven names, each with 200. It only reads the webhooks, so nothing is posted.
+ansible-vault view $V | grep '^vault_discord_webhook_' | tr -d "\"'" | while read -r k u _; do
+  printf '%s ' "$k"; printf 'url = "%s"\n' "$u" | curl -s -o /dev/null -w '%{http_code}\n' -K -; done
+# URLs used more than once: 0, or 1 if the fallback shares one of the seven.
+ansible-vault view $V | grep '^vault_discord_' | tr -d "\"'" | awk '{print $2}' | sort | uniq -d | wc -l
+```
+
+Then redeploy the senders that changed:
+
+```bash
+ansible-playbook playbooks/bootstrap.yml --tags notify          # boot, shutdown and SSH logins on the nodes
+ansible-playbook playbooks/bootstrap.yml --tags laptop,wol      # site power, Wake-on-LAN
+ansible-playbook playbooks/cluster.yml --tags etcd_backup       # etcd snapshot failures
+ansible-playbook playbooks/controller.yml -K --tags client      # playbook run summaries
+ansible-playbook playbooks/controller.yml -K --tags dev_wsl     # SSH logins to WSL
+```
+
+`bootstrap.yml` reads its own webhook straight from the vault, so that one needs no redeploy.
+
+---
+
 ## 🩺 Troubleshooting
 
 <details>

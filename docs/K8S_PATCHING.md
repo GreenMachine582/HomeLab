@@ -33,7 +33,7 @@ the control plane before any kubelet moves, which apt can't order. `k8s_upgrade.
 (bump `containerd_version`) is a `cluster.yml` run.
 
 No cron runs this. A reboot of the only control plane or of the data node should have someone watching, so it's a
-monthly manual run with a reminder: a CronJob posts the commands to Discord `#homelab-deploys` at 09:00 Sydney
+monthly manual run with a reminder: a CronJob posts the commands to Discord `#deploys` at 09:00 Sydney
 time on the first Saturday of the month, then every day until the month's round is recorded as done (homelab-cluster
 `infrastructure/configs/flux-notifications/patch-reminder.yaml`).
 
