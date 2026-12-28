@@ -44,6 +44,11 @@ OTHER_KEY_TYPES = ("pgp", "kms", "gcp_kms", "azure_kv", "hc_vault", "shamir_thre
 PLAINTEXT_OPTIONS = ("unencrypted_suffix", "unencrypted_regex", "unencrypted_comment_regex", "encrypted_suffix",
                      "encrypted_regex", "encrypted_comment_regex", "mac_only_encrypted")
 
+# sops writes this into every file whose rule sets none of the options above. It
+# only affects keys ending in _unencrypted, and check_sops_file still fails on
+# any value that isn't encrypted, whatever its key.
+SOPS_DEFAULT_SUFFIX = ("unencrypted_suffix", "_unencrypted")
+
 AGE_IDENTITY = re.compile(r"AGE-SECRET-KEY-(PQ-)?1[0-9A-Z]{20,}")
 PRIVATE_KEY_BLOCK = re.compile(r"-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY-----")
 VAULT_HEADER = b"$ANSIBLE_VAULT"
@@ -101,7 +106,7 @@ def check_sops_file(path, docs):
         if meta.get("mac") and not ENC_VALUE.match(str(meta["mac"])):
             error(path, "sops mac is not encrypted")
         for key in PLAINTEXT_OPTIONS:
-            if key in meta:
+            if key in meta and (key, meta[key]) != SOPS_DEFAULT_SUFFIX:
                 error(path, f"sops metadata sets {key}, which can leave values in plaintext")
         for key in OTHER_KEY_TYPES:
             if meta.get(key):
@@ -240,6 +245,9 @@ def self_test():
         ("partial.sops.yaml", good_sops + f"other: hunter2\n", False),
         ("classic.sops.yaml", f"token: {enc}\n" + sops_tail.format(rcpt="age1" + "q" * 58), False),
         ("regex.sops.yaml", good_sops + "  encrypted_regex: ^data$\n", False),
+        ("default.sops.yaml", good_sops + "  unencrypted_suffix: _unencrypted\n", True),
+        ("suffix.sops.yaml", good_sops + "  unencrypted_suffix: _plain\n", False),
+        ("leak.sops.yaml", "a_unencrypted: hunter2\n" + good_sops + "  unencrypted_suffix: _unencrypted\n", False),
         (".sops.yaml", f"creation_rules:\n  - age: {pq}\n", True),
         ("sub/.sops.yaml", "creation_rules:\n  - age: age1" + "q" * 58 + "\n", False),
     ]
