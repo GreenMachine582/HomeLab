@@ -16,11 +16,20 @@ DIR="{{ etcd_backup_dir }}"
 KEEP={{ etcd_backup_keep }}
 PKI=/etc/kubernetes/pki
 
+# Escapes \ and " for the JSON string and replaces control characters.
+json_escape() {
+    local bs='\' s="$1"
+    s="${s//"$bs"/"$bs$bs"}"
+    s="${s//\"/$bs\"}"
+    printf '%s' "${s//[[:cntrl:]]/ }"
+}
+
+# allowed_mentions.parse is empty: the text can never ping @everyone or a role.
 notify() {
     curl -sf --max-time 10 \
         -H "Content-Type: application/json" \
-        --data-raw "{\"content\": \"$1\"}" \
-        "{{ notify_discord_webhook }}" > /dev/null || true
+        --data-raw "{\"content\": \"$(json_escape "$1")\", \"allowed_mentions\": {\"parse\": []}}" \
+        "{{ notify_discord_webhook_etcd_backup }}" > /dev/null || true
 }
 trap 'notify "❌ [etcd] Snapshot on $HOST failed at line $LINENO ($(date "+%Y-%m-%d %H:%M:%S")); see journalctl -u homelab-etcd-snapshot"' ERR
 
