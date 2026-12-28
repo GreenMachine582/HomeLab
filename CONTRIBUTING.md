@@ -227,12 +227,14 @@ the old one.
 
 The full steps, for both repos, are in
 [homelab-cluster › Onboarding a co-developer](https://github.com/GreenMachine582/homelab-cluster/blob/main/CONTRIBUTING.md#-onboarding-a-co-developer):
-lock down secrets and reviews first, invite, their setup, what stays with you, offboarding. In HomeLab:
+the repo settings to have before the first invite, inviting, and their setup. Roles, and removing access, are in
+[🪪 Access](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/ACCESS.md). In HomeLab:
 
-- 🔑 **Before inviting:** delete the old `Production` environment (Settings → Environments). It has no branch
-  policy, so a workflow on any branch could read its SSH key and Cloudflare Access token. Then require a review on
-  `main` through `.repo-kit.toml` and `rk github apply`, not in the GitHub UI, which repo-kit would undo.
-- 🌳 **Their setup:** SSH commit signing, then `rk install --hooks` and one `rk wt start <type>/<desc>` per change.
+- 🔑 **Rulesets:** the review on `main` is set through `.repo-kit.toml` and `rk github apply`, never only in the GitHub
+  UI, which repo-kit would undo.
+- 🌳 **Their setup:** SSH commit signing, `pre-commit install` (`.pre-commit-config.yaml`), then `rk install --hooks`
+  and one `rk wt start <type>/<desc>` per change.
+- 📝 **PR titles** are plain sentences, not Conventional Commits ([PR titles](#pr-titles)). Commits stay conventional.
 - 🐧 **No controller access:** the WSL clone, `vault.yml`, `.vault_pass`, `overrides.yml`, the SSH keys and the CA
   stay with you. They don't run playbooks against the nodes. You do, after review.
 - 🧪 **Playbook PRs:** they fill in the [⚙️ Ansible changes](#️-ansible-changes) checklist as far as they can without
