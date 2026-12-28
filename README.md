@@ -85,7 +85,8 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | `controller.yml` | Controller toolchain at pinned versions, `k8s-api` hosts entry, `KUBECONFIG`, SSH config for the nodes (`ssh rpi-03`). `--tags ssh_ca` makes the break-glass CA; `--tags dev_wsl` sets up key + TOTP SSH into WSL ([REMOTE_ACCESS.md](./docs/REMOTE_ACCESS.md)) |
 | `bootstrap.yml` | Fresh or hardened node → hardened, key-only, on the tailnet. Probes how to reach each node |
 | `cluster.yml` | kubeadm cluster, Cilium (fresh installs only, since Flux owns it), labels/taints, etcd snapshot timer |
-| `cluster_status.yml` | Read-only report: nodes, kubelet, Cilium, Gateway API, Gateway reachability from the controller. `-e connectivity_test=true` |
+| `cluster_status.yml` | Read-only report: nodes, kubelet, Cilium, Gateway API, Gateway reachability from the controller, leftovers from the old Compose stack (`--tags legacy`). `-e connectivity_test=true` |
+| `run.yml` | One shell command on the nodes after the SSH probe: `-e cmd='...'`, `-e target=<host or group>`, `-e run_become=true`. Use it instead of ad-hoc `ansible -m shell` |
 | `cluster_reset.yml` | Tears the cluster down (asks you to type `reset`) |
 | `flux_bootstrap.yml` | Installs or repairs Flux from homelab-cluster's committed manifests, with the `sops-age` secret |
 | `backup_drive.yml` | Backup drive on rpi-02: ext4 by UUID, NFSv4 export per writer, etcd copies. `--tags identify` finds the drive; `-e backup_drive_format=true` formats it once; `--tags verify` checks it and runs the M4 exit |

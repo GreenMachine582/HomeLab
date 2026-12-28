@@ -8,6 +8,7 @@
 #   ansible-playbook playbooks/cluster_status.yml -e connectivity_test=true \
 #     -e connectivity_test_only=echo-ingress-l7
 #   ansible-playbook playbooks/cluster_status.yml -e status_verbose=true
+#   ansible-playbook playbooks/cluster_status.yml --tags legacy
 #
 # Quiet by default: kubelet errors from the last 24h without the known
 # harmless ones, Cilium restarts from the last 24h with only their warn and
@@ -215,6 +216,70 @@
           LAN ({{ _ufw_other | join('; ') }}). cluster.yml --tags firewall
           removes them (firewall_prune_unmanaged_sources).
       when: _ufw_other | length > 0
+
+# What the old Compose stack left behind: Docker, a host Postgres or Redis,
+# its data dirs, stray /opt and /srv entries, and cron lines. All read-only.
+# Not flagged: containerd (the cluster runtime, from Docker's apt repo), the
+# local PVs under nvme_mount_point/k8s (roles/k8s_local_volumes), and the
+# /opt dirs the roles install (argon, cilium-cli, etcd, the controller tools,
+# cni, containerd). Pods listen in their own network namespaces, so CNPG
+# never shows up as a host listener on 5432.
+# --tags legacy runs just this check.
+- name: "Status | Legacy Compose leftovers"
+  hosts: k8s
+  become: true
+  gather_facts: false
+  tags: [legacy]
+
+  tasks:
+    - name: "Status | Look for legacy leftovers"
+      ansible.builtin.shell: |
+        found() { echo "LEFT: $*"; }
+        size() { [ -n "$VERBOSE" ] && echo " ($(du -sh "$1" 2>/dev/null | cut -f1))"; }
+        for b in docker dockerd docker-compose; do
+          p="$(command -v "$b")" && found "binary $p"
+        done
+        for u in docker.service docker.socket postgresql.service redis-server.service; do
+          [ "$(systemctl show -p LoadState --value "$u" 2>/dev/null)" = loaded ] \
+            && found "unit $u ($(systemctl is-active "$u" 2>/dev/null))"
+        done
+        ss -ltnpH 2>/dev/null | awk '$4 ~ /:(5432|6379)$/ {print $4, $6}' \
+          | while read -r l; do found "host listener $l"; done
+        for d in /var/lib/docker /etc/docker /var/lib/postgresql /var/lib/redis /home/homelab/homelab; do
+          [ -e "$d" ] && found "path $d$(size "$d")"
+        done
+        nvme="{{ nvme_mount_point | default('/mnt/nvme') }}"
+        for e in "$nvme"/* /srv/*; do
+          [ -e "$e" ] || continue
+          case "$e" in "$nvme/k8s"|"$nvme/lost+found") continue ;; esac
+          found "path $e$(size "$e")"
+        done
+        for e in /opt/*; do
+          [ -e "$e" ] || continue
+          case "${e##*/}" in argon|cilium-cli|etcd|flux|sops|age|cloudflared|cni|containerd) continue ;; esac
+          found "path $e$(size "$e")"
+        done
+        crontab -u homelab -l 2>/dev/null | grep -vE '^[[:space:]]*(#|$)' \
+          | while read -r l; do found "homelab cron: $l"; done
+        crontab -u root -l 2>/dev/null | grep -E 'docker|compose' \
+          | while read -r l; do found "root cron: $l"; done
+        true
+      args:
+        executable: /bin/bash
+      environment:
+        VERBOSE: "{{ '1' if status_verbose | default(false) | bool else '' }}"
+      register: _legacy
+      changed_when: false
+      check_mode: false
+
+    - name: "Status | Legacy leftovers"
+      ansible.builtin.debug:
+        msg: >-
+          {{ ('WARNING: ' ~ inventory_hostname ~ ' has leftovers from the Compose stack: '
+              ~ (_legacy.stdout_lines | select('match', '^LEFT: ') | map('regex_replace', '^LEFT: ', '') | join('; '))
+              ~ '. status_verbose=true adds sizes.')
+             if _legacy.stdout_lines | select('match', '^LEFT: ') | list | length > 0
+             else inventory_hostname ~ ': no legacy leftovers' }}
 
 # laptop-01 runs closed at the site: lid ignored, never sleeps, battery
 # capped, power monitor and Wake-on-LAN running, Wi-Fi off.
@@ -800,7 +865,7 @@
   tasks:
     - name: "Status | Resolve the test host and fetch it"
       ansible.builtin.shell: |
-        # From home the Gateway is reached through laptop-01's /32 route
+        # From home the Gateway is reached through the laptop-01 /32 route
         # (docs/REMOTE_ACCESS.md § Admin path to auth.home). Probe the port
         # to tell "no route" from "Gateway broken".
         if timeout 3 bash -c '</dev/tcp/{{ gateway_lan_ip }}/443' 2>/dev/null; then
