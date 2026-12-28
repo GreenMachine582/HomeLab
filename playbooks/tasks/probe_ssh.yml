@@ -135,13 +135,20 @@
       Check the node is powered on and its IP in overrides.yml is right.
   when: _endpoint | length == 0
 
-# Also records the host key (accept-new) when the key works.
+# Also records the host key (accept-new) when the key works. ConnectTimeout
+# doesn't cover a login that stalls after connecting, and sshd only gives up
+# after two minutes, so timeout ends it (exit 124). ControlPath=none: test a
+# new connection, not a shared one.
 - name: "Probe | Try the homelab key on the discovered endpoint"
   ansible.builtin.command:
     argv:
+      - timeout
+      - "30"
       - ssh
       - -o
       - BatchMode=yes
+      - -o
+      - ControlPath=none
       - -o
       - ConnectTimeout=5
       - -o
@@ -166,6 +173,16 @@
     # a timeout, a changed host key) says nothing about the node, and taking
     # it for fresh would try a hardened node as the install user.
     _key_refused: "{{ _probe_key.rc != 0 and 'Permission denied' in (_probe_key.stderr | default('')) }}"
+
+- name: "Probe | Stop when the login stalled"
+  ansible.builtin.fail:
+    msg: >-
+      {{ inventory_hostname }} ({{ _endpoint.label }}) accepted the connection,
+      but the SSH login didn't finish within 30 seconds. It isn't treated as a
+      fresh node. When every node does this, large packets are probably being
+      dropped between this controller and the tailnet: see
+      docs/TROUBLESHOOTING.md "SSH connects, then stalls".
+  when: _probe_key.rc == 124
 
 - name: "Probe | Stop when the key test didn't get an answer"
   ansible.builtin.fail:

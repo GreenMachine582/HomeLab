@@ -57,6 +57,28 @@ ssh -p <ssh_port> -i .ssh/homelab homelab@<node-ip-or-hostname>       # the Ansi
 `~/.ssh/config`), so `ssh rpi-03` logs in as `admin` with the right key and port, by MagicDNS name. Re-run just
 that part with `--tags ssh_config`. It needs the controller joined to the tailnet.
 
+### SSH connects, then stalls
+
+The probe stops with "the SSH login didn't finish within 30 seconds", or `ssh` hangs and ends with `Connection closed`
+after two minutes. If every node does it, WSL is probably dropping large packets. Compare a small and a large ping:
+
+```bash
+ping -c 2 -W 2 -M do -s 1000 <node>.<tailnet>.ts.net    # answers
+ping -c 2 -W 2 -M do -s 1252 <node>.<tailnet>.ts.net    # no answer: large packets are dropped
+cat /sys/class/net/eth0/mtu                             # should be 1500
+```
+
+WSL can start with `eth0` at 1280, the MTU of the Windows Tailscale adapter. Tailscale in WSL needs up to 1360: its own
+1280-byte packets plus the encryption around them. `homelab-wsl-mtu.service` sets 1500 at every boot:
+
+```bash
+sudo systemctl restart homelab-wsl-mtu                             # fix it now
+ansible-playbook playbooks/controller.yml -K --tags dev_wsl        # install the service
+```
+
+If `eth0` is already at 1500, a network in between needs a smaller size: lower `dev_wsl_mtu` in `overrides.yml`, not
+below 1360. If only one node stalls, check `journalctl -u ssh` on it.
+
 ### Ansible cannot reach a node
 
 ```bash

@@ -276,6 +276,40 @@
               reopen WSL, then re-run with --tags dev_wsl.
             quiet: true
 
+        # WSL can start with eth0 at 1280, the MTU of the Windows Tailscale
+        # adapter. This tailscaled's own packets are 1280 before encryption,
+        # so large ones are dropped: ports answer, but SSH stalls in its key
+        # exchange (docs/TROUBLESHOOTING.md "SSH connects, then stalls").
+        # Raise eth0; a tailscale0 below 1280 would lose IPv6.
+        - name: "Controller | WSL network MTU at every boot"
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/homelab-wsl-mtu.service
+            content: |
+              # Managed by playbooks/controller.yml --tags dev_wsl
+              [Unit]
+              Description=Set the MTU of WSL's eth0 so Tailscale packets fit
+              Before=tailscaled.service
+
+              [Service]
+              Type=oneshot
+              RemainAfterExit=yes
+              ExecStart=/usr/sbin/ip link set dev eth0 mtu {{ dev_wsl_mtu }}
+
+              [Install]
+              WantedBy=multi-user.target
+            owner: root
+            group: root
+            mode: "0644"
+          register: _wsl_mtu_unit
+
+        - name: "Controller | Set the WSL network MTU now"
+          ansible.builtin.systemd:
+            name: homelab-wsl-mtu.service
+            enabled: true
+            daemon_reload: true
+            state: "{{ 'restarted' if (_wsl_mtu_unit.changed or ansible_facts['eth0'].mtu | int != dev_wsl_mtu | int) else 'started' }}"
+          ignore_errors: "{{ ansible_check_mode }}"
+
         - name: "Controller | Install and start tailscaled"
           ansible.builtin.include_role:
             name: tailscale
