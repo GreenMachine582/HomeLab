@@ -35,5 +35,16 @@ vault_tailscale_admin_oauth_client_secret: "tskey-client-..."
 # ── Discord — system notifications (boot/shutdown/SSH) ───────────────────────
 # Plain Discord webhook URL for the boot/shutdown/SSH-login and run-summary alerts.
 # Create in Discord → Server Settings → Integrations → Webhooks.
-# Use a dedicated channel.
+# Use a dedicated channel. The fallback for any sender below that is left unset.
 vault_discord_alerts_webhook: "https://discord.com/api/webhooks/channel_id/token"
+
+# One webhook per sender, each in its ops-server channel (Edit Channel →
+# Integrations → Webhooks → New Webhook). Optional: an unset one falls back
+# to vault_discord_alerts_webhook (inventories/group_vars/all/main.yml).
+# vault_discord_webhook_node_boot: "https://discord.com/api/webhooks/..."    # #node-activity: boot and shutdown
+# vault_discord_webhook_ansible: "https://discord.com/api/webhooks/..."      # #node-activity: controller.yml run summaries
+# vault_discord_webhook_bootstrap: "https://discord.com/api/webhooks/..."    # #node-activity: bootstrap.yml post_tasks
+# vault_discord_webhook_ssh_logins: "https://discord.com/api/webhooks/..."   # #security: SSH logins
+# vault_discord_webhook_etcd_backup: "https://discord.com/api/webhooks/..."  # #backups-power: etcd snapshot failures
+# vault_discord_webhook_site_power: "https://discord.com/api/webhooks/..."   # #backups-power: site power
+# vault_discord_webhook_wol: "https://discord.com/api/webhooks/..."          # #backups-power: Wake-on-LAN

@@ -53,7 +53,9 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
      `vault_discord_webhook_node_boot` (boot and shutdown), `vault_discord_webhook_ssh_logins`,
      `vault_discord_webhook_etcd_backup`, `vault_discord_webhook_site_power`, `vault_discord_webhook_wol`,
      `vault_discord_webhook_ansible` (run summaries) and `vault_discord_webhook_bootstrap`. They feed the
-     `notify_discord_webhook_*` variables in `group_vars/all/main.yml`.
+     `notify_discord_webhook_*` variables in `group_vars/all/main.yml`. Each is its own webhook on the ops
+     server. `vault.yml.example` lists their channels: `#node-activity` for boot, Ansible and bootstrap;
+     `#security` for SSH logins; `#backups-power` for etcd backup, site power and Wake-on-LAN.
 4. **Install user**: the playbook first logs in as `bootstrap_user` (default `admin`) with a password and needs `sudo`.
    - If you created a different user, set `bootstrap_user` in `host_vars/<node>.yml`.
    - **Root** (`bootstrap_user: root`, used by laptop-01): Debian refuses root password logins over SSH by default.
