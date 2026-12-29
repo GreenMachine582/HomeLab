@@ -1,0 +1,52 @@
+---
+# roles/kubeadm/tasks/encryption_recovery.yml
+# Stops with what is on the node and the commands to recover by hand. For the
+# cases no run can fix by itself: there is no API server to ask.
+#
+# Vars:
+#   encryption_recovery_why   what happened, as a sentence
+
+- name: "Encryption | What is on the node"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ k8s_apiserver_manifest }}"
+    - "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.before"
+    - "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.new"
+    - "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml.before"
+    - "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml"
+  register: _enc_files
+
+- name: "Encryption | Stop, with the way to recover"
+  ansible.builtin.fail:
+    msg: |-
+      {{ encryption_recovery_why }}
+
+      kube-apiserver.yaml is {{ 'in place in' if _found[0] else 'MISSING from' }} {{ k8s_apiserver_manifest | dirname }}.
+      Files to recover from: {{ _copies | join(', ') if _copies else 'none' }}
+
+      On the control plane, as root. First see which keys etcd's Secrets are stored with (names and counts only):
+        etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt --key=/etc/kubernetes/pki/etcd/healthcheck-client.key get /registry/secrets/ --prefix --print-value-only | grep -ao '^k8s:enc:secretbox:v1:[a-z0-9-]*' | sort | uniq -c
+      {% if _found[1] %}
+
+      To go back. Only if that prints nothing, or the old manifest already had --encryption-provider-config and
+      every key printed is in {{ _old_key if _found[3] else _key }}:
+        {{ ('cp ' ~ _old_key ~ ' ' ~ _key ~ ' && ') if _found[3] else '' }}cp {{ _dir }}/kube-apiserver.yaml.before {{ k8s_apiserver_manifest }}
+      {% endif %}
+      {% if _found[2] %}
+
+      To keep the new settings instead (no Secret becomes unreadable):
+        cp {{ _dir }}/kube-apiserver.yaml.new {{ k8s_apiserver_manifest }}
+      {% if not _found[4] %}
+      The key file is missing: write it first, from the controller, with
+        ansible-playbook playbooks/etcd_encryption.yml -e key_file_only=true -e confirm=true
+      {% endif %}
+      {% endif %}
+
+      Once kubectl answers again, run etcd_encryption.yml again.
+  vars:
+    _found: "{{ _enc_files.results | map(attribute='stat.exists') | list }}"
+    _copies: "{{ _enc_files.results[1:4] | selectattr('stat.exists') | map(attribute='item') | list }}"
+    _dir: "{{ k8s_etcd_encryption_dir }}"
+    _key: "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml"
+    _old_key: "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml.before"

@@ -1,0 +1,17 @@
+---
+# roles/kubeadm/tasks/encryption_preflight.yml
+# Before anything that needs the API server: a run cut off while it was going
+# back can leave no manifest at all.
+
+- name: "Encryption | Look for the API server manifest"
+  ansible.builtin.stat:
+    path: "{{ k8s_apiserver_manifest }}"
+  register: _enc_manifest_stat
+
+- name: "Encryption | No API server manifest"
+  ansible.builtin.include_tasks: encryption_recovery.yml
+  vars:
+    encryption_recovery_why: >-
+      There is no API server manifest, so there is no API server. An earlier run was probably cut off while
+      it was going back to the old settings. Nothing was changed by this run.
+  when: not _enc_manifest_stat.stat.exists

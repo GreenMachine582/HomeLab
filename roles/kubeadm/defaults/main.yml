@@ -5,6 +5,8 @@
 # KUBECONFIG=~/.kube/homelab.conf kubectl ...
 k8s_controller_kubeconfig: "{{ lookup('env', 'HOME') }}/.kube/homelab.conf"
 
+k8s_apiserver_manifest: /etc/kubernetes/manifests/kube-apiserver.yaml
+
 # How long etcd_encryption.yml waits for the changed API server, in 5 s steps,
 # before it goes back.
 k8s_etcd_encryption_wait_retries: 60

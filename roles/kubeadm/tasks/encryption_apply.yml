@@ -22,6 +22,8 @@
   loop:
     - kube-apiserver.yaml.before
     - encryption-config.yaml.before
+    - kube-apiserver.yaml.new
+    - kube-apiserver.yaml.failed
 
 # Only after the API server is healthy: kubeadm upgrade apply reads this.
 - name: "Encryption | Keep the settings in kubeadm-config"

@@ -198,9 +198,9 @@
       when: _enc_stripped[0] != _enc_stripped[1]
 
     - name: "Encryption | State of the running API server"
-      ansible.builtin.script:
-        cmd: apiserver_state.py {{ _enc_config }}
-        executable: python3
+      ansible.builtin.command:
+        argv: [python3, "-", "{{ _enc_config }}"]
+        stdin: "{{ lookup('ansible.builtin.file', 'apiserver_state.py') }}"
       register: _enc_state_raw
       changed_when: false
       check_mode: false

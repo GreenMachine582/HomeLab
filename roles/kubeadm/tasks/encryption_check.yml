@@ -9,11 +9,13 @@
 #   encryption_check_want   a key name, to list the Secrets not stored with it
 
 - name: "Encryption | How Secrets are stored in etcd"
-  ansible.builtin.script:
-    cmd: >-
-      etcd_secrets.py {{ encryption_check_args | default(_etcd_live_args) }}
-      {{ ('--want ' ~ encryption_check_want) if encryption_check_want | default('') else '' }}
-    executable: python3
+  # Not the script module: with become it runs on a TTY, which mixes stderr
+  # into the output that is parsed.
+  ansible.builtin.command:
+    argv: >-
+      {{ ['python3', '-'] + (encryption_check_args | default(_etcd_live_args)).split()
+         + (['--want', encryption_check_want] if encryption_check_want | default('') else []) }}
+    stdin: "{{ lookup('ansible.builtin.file', 'etcd_secrets.py') }}"
   vars:
     _etcd_live_args: >-
       --endpoints=https://127.0.0.1:2379

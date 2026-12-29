@@ -13,7 +13,7 @@
   ansible.builtin.set_fact:
     _enc_apply: "{{ confirm | default(false) | bool and not ansible_check_mode }}"
     _enc_config: "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml"
-    _enc_manifest: /etc/kubernetes/manifests/kube-apiserver.yaml
+    _enc_manifest: "{{ k8s_apiserver_manifest }}"
 
 - name: "Encryption | Keys"
   ansible.builtin.include_tasks: encryption_keys.yml

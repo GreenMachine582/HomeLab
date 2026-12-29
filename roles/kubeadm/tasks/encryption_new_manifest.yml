@@ -1,0 +1,25 @@
+---
+# roles/kubeadm/tasks/encryption_new_manifest.yml
+# Puts the new key file and manifest back, whatever is left of the old ones.
+# The new key list holds every key in use, so this can never leave a Secret
+# unreadable. kube-apiserver.yaml.new is written before anything changes.
+
+- name: "Encryption | New key file and manifest back"
+  block:
+    - name: "Encryption | New key file"
+      ansible.builtin.include_tasks: encryption_keyfile.yml
+
+    - name: "Encryption | New manifest back"
+      ansible.builtin.copy:
+        src: "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.new"
+        dest: "{{ _enc_manifest }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0600"
+  rescue:
+    - name: "Encryption | The new settings could not be put back"
+      ansible.builtin.include_tasks: encryption_recovery.yml
+      vars:
+        encryption_recovery_why: >-
+          The API server did not come back healthy, and the new key file and manifest could not be put back.

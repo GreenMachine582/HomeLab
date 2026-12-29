@@ -43,6 +43,12 @@
     KUBECONFIG: /etc/kubernetes/admin.conf
 
   tasks:
+    - name: "Encryption | Is there an API server manifest"
+      ansible.builtin.include_role:
+        name: kubeadm
+        tasks_from: encryption_preflight
+      when: not (key_file_only | default(false) | bool)
+
     # Not for the key file alone: that is for a restore, with the API down.
     - name: "Encryption | Every node Ready, every pod Running or Completed"
       ansible.builtin.include_tasks: tasks/k8s_health.yml
