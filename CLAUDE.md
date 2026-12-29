@@ -71,6 +71,7 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
 Run from WSL in `~/homelab`, on `main`.
 
 ```bash
+scripts/bootstrap-controller.sh                       # new controller only: what every playbook needs
 ansible-playbook playbooks/controller.yml -K          # controller toolchain, k8s-api hosts entry, KUBECONFIG, SSH config
 ansible-playbook playbooks/bootstrap.yml --limit laptop-01   # harden a node, join the tailnet, firewall
 ansible-playbook playbooks/cluster.yml                # kubeadm + Cilium + etcd backups
