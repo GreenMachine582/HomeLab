@@ -584,7 +584,8 @@ Back at the PC:
    (`google-authenticator`) only if the phone was lost too.
 5. **If anyone got in**, treat everything dev-wsl holds as exposed and rotate it: every value in
    `secrets.sops.yaml`, the nodes' SSH key, cluster credentials, the age keys (yours and Flux's), the Tailscale OAuth clients, and the Cloudflare
-   token (homelab-cluster `docs/SECRETS.md` has the recreate steps). Check Windows too, given interop.
+   token (steps: [SECRETS_ROTATION.md](./SECRETS_ROTATION.md#-if-it-leaked) for this repo, homelab-cluster `docs/SECRETS.md` for
+   the cluster's). Check Windows too, given interop.
 6. A replacement laptop gets **new** keys, then device approval as usual.
 
 ---

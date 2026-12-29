@@ -1,0 +1,35 @@
+# playbooks/tasks/rotate_guard.yml
+#
+# Refuses a rotate.yml run that could do more, or less, than was meant. Import
+# it first in each play.
+
+- name: "Rotate | Known step"
+  ansible.builtin.assert:
+    that: (step | default('check')) in ['check', 'stage', 'finish']
+    fail_msg: "step is check (the default), stage or finish, not '{{ step | default('') }}'."
+    quiet: true
+  run_once: true
+
+- name: "Rotate | One credential at a time"
+  ansible.builtin.assert:
+    that:
+      - ansible_run_tags | length == 1
+      - ansible_run_tags[0] in ['tailscale_nodes', 'tailscale_admin', 'ssh_admin', 'ssh_ansible']
+    fail_msg: >-
+      step={{ step | default('') }} changes one credential at a time. Pick it with
+      --tags tailscale_nodes, tailscale_admin, ssh_admin or ssh_ansible.
+    quiet: true
+  run_once: true
+  when: step | default('check') != 'check'
+
+- name: "Rotate | Every node, for real"
+  ansible.builtin.assert:
+    that:
+      - ansible_limit is not defined
+      - not ansible_check_mode
+    fail_msg: >-
+      stage and finish take no --limit (a key is only removed once every node
+      accepts the new one) and no --check (run without step= to change nothing).
+    quiet: true
+  run_once: true
+  when: step | default('check') != 'check'

@@ -1,0 +1,38 @@
+# playbooks/tasks/rotate_login.yml
+#
+# Logs in to the node from the controller with one key and nothing else: no
+# ssh config, no shared connection, no other identity. Success proves this key.
+# Vars: rotate_user, rotate_login_key. Sets _rotate_login; the caller judges it.
+# A key with a passphrase works through ssh-agent.
+
+- name: "Rotate | Log in as {{ rotate_user }} with {{ rotate_login_key | basename }}"
+  ansible.builtin.command:
+    argv:
+      - timeout
+      - "30"
+      - ssh
+      - -F
+      - /dev/null
+      - -o
+      - BatchMode=yes
+      - -o
+      - ControlPath=none
+      - -o
+      - ConnectTimeout=10
+      - -o
+      - IdentitiesOnly=yes
+      - -o
+      - PreferredAuthentications=publickey
+      - -o
+      - StrictHostKeyChecking=yes
+      - -i
+      - "{{ rotate_login_key }}"
+      - -p
+      - "{{ _endpoint.port }}"
+      - "{{ rotate_user }}@{{ _endpoint.host }}"
+      - "true"
+  register: _rotate_login
+  changed_when: false
+  failed_when: false
+  delegate_to: localhost
+  become: false

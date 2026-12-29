@@ -55,6 +55,7 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
    ip_rpi_03: "<rpi-03 IP>"
    ```
 3. **Secrets used**, in `inventories/group_vars/all/secrets.sops.yaml`:
+   To replace the SSH keys or Tailscale clients later, follow [SECRETS_ROTATION.md](./SECRETS_ROTATION.md).
    - `vault_admin_ssh_pubkey`: contents of `.ssh/homelab-edge.pub` (your interactive admin key)
    - `vault_homelab_ssh_pubkey`: contents of `.ssh/homelab.pub` (the Ansible key)
    - `vault_admin_become_password`: `admin`'s sudo password. Set only where `admin` has no password yet, such as a
@@ -121,7 +122,8 @@ It prompts once, hidden, for the install user's password, if any targeted node i
    - **Who:** tries `ssh -i ~/homelab/.ssh/homelab homelab@<endpoint>`. If that works, the node is hardened and Ansible
      connects as `homelab`. Otherwise it records the host key and connects as `bootstrap_user` with the password.
 2. **Hostname**: set to the inventory name, and `/etc/hosts` updated to match.
-3. **`users`**: creates `admin` (your key, sudo with password) and `homelab` (Ansible key, passwordless sudo).
+3. **`users`**: first checks that `secrets.sops.yaml` holds the keys the controller uses, and stops if not: installing
+   others would lock you out. Then creates `admin` (your key, sudo with password) and `homelab` (Ansible key, passwordless sudo).
 4. **`base_hardening`**: package upgrades, chrony (with `chrony-wait`, so `time-sync.target` means synced) and, on
    the Pis, `fake-hwclock`, since they have no battery-backed clock. Also unattended upgrades (Debian security and Tailscale only, no
    reboots: monthly patching is [K8S_PATCHING.md](./K8S_PATCHING.md)), sysctls, auditd, Discord notifications. It also

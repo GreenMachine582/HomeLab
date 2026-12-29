@@ -1,0 +1,26 @@
+# playbooks/tasks/rotate_node_keys.yml
+#
+# Reads the keys the node trusts for rotate_user into _rotate_node_keys, as
+# bare key bodies (the AAAA... field): comments don't matter.
+
+- name: "Rotate | Home of {{ rotate_user }}"
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ rotate_user }}"
+  check_mode: false
+
+- name: "Rotate | Where {{ rotate_user }}'s keys are"
+  ansible.builtin.set_fact:
+    _rotate_file: "{{ ansible_facts.getent_passwd[rotate_user][4] }}/.ssh/authorized_keys"
+
+- name: "Rotate | Read {{ rotate_user }}'s trusted keys"
+  ansible.builtin.slurp:
+    src: "{{ _rotate_file }}"
+  register: _rotate_slurp
+
+- name: "Rotate | List {{ rotate_user }}'s trusted keys"
+  ansible.builtin.set_fact:
+    _rotate_node_keys: >-
+      {{ (_rotate_slurp.content | b64decode).splitlines()
+         | reject('match', '^\s*#') | join('\n')
+         | regex_findall('AAAA[0-9A-Za-z+/=]+') }}
