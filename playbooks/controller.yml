@@ -18,6 +18,10 @@
 # config so `ssh rpi-03` logs in as admin (--tags ssh_config).
 # See docs/K8S_CLUSTER.md.
 #
+# One part: -K --tags client (all of roles/k8s_client), or kubectl, cilium,
+# flux, sops, age, cloudflared, hosts, kubeconfig or ssh_config. The roles are
+# imported, not included, so those tags reach the tasks inside them.
+#
 # Opt-in: --tags ssh_ca (break-glass SSH CA, docs/K8S_SITE.md) and
 # --tags dev_wsl (tailscaled + key/TOTP sshd in WSL, docs/REMOTE_ACCESS.md).
 
@@ -84,7 +88,7 @@
     # First: a conflicting Kubernetes source (e.g. a manual kubectl install)
     # breaks every apt update, including the next task's.
     - name: "Controller | Kubernetes apt repository"
-      ansible.builtin.include_role:
+      ansible.builtin.import_role:
         name: kubeadm
         tasks_from: repo
       tags: [controller, client, kubectl]
@@ -112,9 +116,9 @@
       tags: [controller, collections]
 
     - name: "Controller | kubectl, cilium-cli, flux, sops, cloudflared, k8s-api, KUBECONFIG"
-      ansible.builtin.include_role:
+      ansible.builtin.import_role:
         name: k8s_client
-      tags: [controller, client, cloudflared]
+      tags: [controller, client]
 
     # Warn only: on a first run there's no cluster yet.
     - name: "Controller | Check the API is reachable"

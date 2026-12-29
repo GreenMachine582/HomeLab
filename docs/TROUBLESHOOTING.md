@@ -55,7 +55,7 @@ ssh -p <ssh_port> -i .ssh/homelab homelab@<node-ip-or-hostname>       # the Ansi
 
 **Tip — stop passing `-p`/`-i` every time:** `controller.yml` writes `~/.ssh/config.d/homelab` (included from
 `~/.ssh/config`), so `ssh rpi-03` logs in as `admin` with the right key and port, by MagicDNS name. Re-run just
-that part with `--tags ssh_config`. It needs the controller joined to the tailnet.
+that part with `-K --tags ssh_config`. It needs the controller joined to the tailnet.
 
 ### SSH connects, then stalls
 

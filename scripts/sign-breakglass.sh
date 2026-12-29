@@ -14,7 +14,7 @@ repo_root="$(cd "$(dirname "$0")/.." && pwd)"
 ca_key="$repo_root/.ssh/homelab-user-ca"
 validity="${1:-+1h}"
 
-[[ -f "$ca_key" ]] || { echo "No CA at $ca_key; run: ansible-playbook playbooks/controller.yml --tags ssh_ca" >&2; exit 1; }
+[[ -f "$ca_key" ]] || { echo "No CA at $ca_key; run: ansible-playbook playbooks/controller.yml -K --tags ssh_ca" >&2; exit 1; }
 
 workdir="$(mktemp -d)"
 trap 'rm -rf "$workdir"' EXIT
