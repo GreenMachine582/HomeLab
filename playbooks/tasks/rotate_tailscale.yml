@@ -1,0 +1,71 @@
+# playbooks/tasks/rotate_tailscale.yml
+#
+# Tests one Tailscale OAuth client from secrets.sops.yaml with read-only calls.
+# Tailscale keeps the old client working until you revoke it, so there's
+# nothing to stage. Vars: rotate_name, rotate_client_id, rotate_client_secret,
+# rotate_reads (API paths under tailnet/-/ the client must be able to read).
+
+- name: "Rotate | {{ rotate_name }}: no stage step"
+  ansible.builtin.fail:
+    msg: >-
+      Tailscale clients aren't staged: the old one works until you revoke it.
+      Test and write the new one with scripts/rotate-secret.sh write
+      {{ rotate_name }}, merge, then run step=finish.
+  when: step | default('check') == 'stage'
+
+# Any status, then an assert: no_log would hide why the task itself failed.
+- name: "Rotate | {{ rotate_name }}: get an API token"
+  ansible.builtin.uri:
+    url: https://api.tailscale.com/api/v2/oauth/token
+    method: POST
+    body_format: form-urlencoded
+    body:
+      grant_type: client_credentials
+      client_id: "{{ rotate_client_id }}"
+      client_secret: "{{ rotate_client_secret }}"
+  register: _rotate_token
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: "Rotate | {{ rotate_name }}: the client works"
+  ansible.builtin.assert:
+    that: _rotate_token.status | default(0) == 200
+    fail_msg: >-
+      Tailscale didn't accept the {{ rotate_name }} client in secrets.sops.yaml
+      (HTTP {{ _rotate_token.status | default('none') }}). It may be revoked: see
+      docs/SECRETS_ROTATION.md.
+    quiet: true
+
+- name: "Rotate | {{ rotate_name }}: read with it"
+  ansible.builtin.uri:
+    url: "https://api.tailscale.com/api/v2/tailnet/-/{{ item }}"
+    headers:
+      Authorization: "Bearer {{ _rotate_token.json.access_token }}"
+      Accept: application/json
+  loop: "{{ rotate_reads }}"
+  register: _rotate_reads
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: "Rotate | {{ rotate_name }}: its scopes allow reading"
+  ansible.builtin.assert:
+    that: item.status | default(0) == 200
+    fail_msg: >-
+      The {{ rotate_name }} client can't read {{ item.item }} (HTTP
+      {{ item.status | default('none') }}). Check its scopes: docs/SECRETS_ROTATION.md.
+    quiet: true
+  loop: "{{ _rotate_reads.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: "Rotate | {{ rotate_name }}: result"
+  ansible.builtin.debug:
+    msg: >-
+      {{ rotate_name }}: works. Client ID ends in {{ rotate_client_id[-4:] }}.
+      {{ 'Now revoke the OLD client in the Tailscale console (Settings, Trust credentials). Keep the one ending in '
+         ~ rotate_client_id[-4:] ~ '. Then run this playbook again without step=.'
+         if step | default('check') == 'finish' else '' }}

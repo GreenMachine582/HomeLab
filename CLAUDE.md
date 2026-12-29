@@ -62,6 +62,9 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
   `~/.config/sops/age/keys.txt` in WSL. `.sops.yaml` encrypts to your key and the recovery key, not Flux's.
 - Without the `community.sops` collection Ansible would use the `ENC[...]` text as the secrets, so
   `playbooks/tasks/check_secrets.yml` stops the run. A new playbook that reads secrets without the SSH probe imports it.
+- Rotation: `playbooks/rotate.yml` (read-only without `-e step=stage|finish`) and `scripts/rotate-secret.sh`, see
+  `docs/SECRETS_ROTATION.md`. The `users` role removes every SSH key but the one in `secrets.sops.yaml`, so it first
+  checks that's the key the controller uses. Keep that check.
 - `overrides.yml` lives **only on the WSL controller** and is never committed.
 - Cluster secrets are SOPS + age in `homelab-cluster`. Flux's key lives in `~/.config/sops/age/flux.agekey`,
   separate from your own age key, and `flux_bootstrap.yml` uploads it as the `sops-age` secret.
@@ -81,6 +84,7 @@ ansible-playbook playbooks/flux_bootstrap.yml         # install or repair Flux
 ansible-playbook playbooks/etcd_encryption.yml        # Secrets encrypted in etcd; dry run without -e confirm=true
 ansible-playbook playbooks/cluster_status.yml         # read-only health report, safe any time
 ansible-playbook playbooks/run.yml -e cmd='uptime'   # a command on the nodes; not ad-hoc ansible, which skips the probe
+ansible-playbook playbooks/rotate.yml                 # do the SSH keys and Tailscale clients work? Read-only by default
 scripts/monthly_patch.sh                              # monthly node patching (docs/K8S_PATCHING.md)
 
 ansible-inventory --graph                             # k8s groups and hosts
@@ -101,6 +105,8 @@ sops inventories/group_vars/all/secrets.sops.yaml   # edit secrets, in the branc
 
 - Never commit `overrides.yml`, SSH keys, tokens or an unencrypted `secrets.sops.yaml`. `secrets-guard` checks each PR.
 - Don't run playbooks against the nodes from a PR branch next to the keys. Merge first, then `git pull` on `main` in WSL.
+- In a playbook, tags on a play are inherited by all its tasks. When tags pick between tasks (`rotate.yml`), put them on
+  the tasks only.
 - A free-form `shell:`/`command:` block can't contain an apostrophe, even in a comment: Ansible's argument splitter
   reads it as an unclosed quote.
 - `cluster.yml` installs Cilium only on a fresh cluster. Flux owns the Cilium release afterwards, so Cilium changes go

@@ -1,0 +1,145 @@
+---
+# playbooks/rotate.yml
+#
+# Checks and rotates the credentials in secrets.sops.yaml that other things
+# trust. The tag picks the credential, step picks the action:
+#
+#   ansible-playbook playbooks/rotate.yml                                  # check all four, changes nothing
+#   ansible-playbook playbooks/rotate.yml --tags ssh_admin                 # check one
+#   ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=stage   # trust the new key next to the old
+#   ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=finish  # prove it, switch, remove the old
+#
+# Tags: tailscale_nodes, tailscale_admin, ssh_admin, ssh_ansible.
+# stage and finish take exactly one. stage is for the SSH keys only.
+#
+# New credentials come from scripts/rotate-secret.sh. The whole flow, with the
+# PR in the middle, is docs/SECRETS_ROTATION.md.
+#
+# -e rollback_test=true (with step=finish, SSH only) rehearses the timed
+# rollback on the first node and leaves the old key trusted.
+#
+# The tags sit on the tasks, never on a play: every task inherits its play's
+# tags, so --tags for one credential would run the others too.
+
+# ── Tailscale clients ─────────────────────────────────────────────────────────
+- name: "Rotate | Tailscale OAuth clients"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Rotate | Check the request"
+      ansible.builtin.import_tasks: tasks/rotate_guard.yml
+      tags: [tailscale_nodes, tailscale_admin]
+
+    - name: "Rotate | Secrets are decrypted"
+      ansible.builtin.import_tasks: tasks/check_secrets.yml
+      tags: [tailscale_nodes, tailscale_admin]
+
+    - name: "Rotate | The nodes' client"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_tailscale.yml
+        apply:
+          tags: [tailscale_nodes]
+      vars:
+        rotate_name: tailscale_nodes
+        rotate_client_id: "{{ vault_tailscale_oauth_client_id }}"
+        rotate_client_secret: "{{ vault_tailscale_oauth_client_secret }}"
+        rotate_reads: [devices]
+      tags: [tailscale_nodes]
+
+    - name: "Rotate | The admin client"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_tailscale.yml
+        apply:
+          tags: [tailscale_admin]
+      vars:
+        rotate_name: tailscale_admin
+        rotate_client_id: "{{ vault_tailscale_admin_oauth_client_id }}"
+        rotate_client_secret: "{{ vault_tailscale_admin_oauth_client_secret }}"
+        rotate_reads: [acl, devices]
+      tags: [tailscale_admin]
+
+# ── SSH keys: every node at once, up to where the old key is still trusted ────
+# any_errors_fatal: no key is removed anywhere unless every node passed.
+- name: "Rotate | Discover each node's SSH endpoint"
+  hosts: k8s
+  connection: local
+  become: false
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Rotate | Check the request"
+      ansible.builtin.import_tasks: tasks/rotate_guard.yml
+      tags: [ssh_admin, ssh_ansible]
+
+    - name: "Probe | Endpoint and identity (bootstrapped nodes only)"
+      ansible.builtin.include_tasks:
+        file: tasks/probe_ssh.yml
+        apply:
+          tags: [ssh_admin, ssh_ansible]
+      vars:
+        probe_allow_fresh: false
+      tags: [ssh_admin, ssh_ansible]
+
+- name: "Rotate | SSH keys: check, stage, prove"
+  hosts: k8s
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Rotate | Your admin key"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_ssh.yml
+        apply:
+          tags: [ssh_admin]
+      vars: &ssh_admin
+        rotate_name: ssh_admin
+        rotate_user: admin
+        rotate_key: "{{ ansible_ssh_private_key_file | expanduser | dirname }}/homelab-edge"
+        rotate_pubkey: "{{ vault_admin_ssh_pubkey }}"
+      tags: [ssh_admin]
+
+    - name: "Rotate | The Ansible key"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_ssh.yml
+        apply:
+          tags: [ssh_ansible]
+      vars: &ssh_ansible
+        rotate_name: ssh_ansible
+        rotate_user: homelab
+        rotate_key: "{{ ansible_ssh_private_key_file | expanduser }}"
+        rotate_pubkey: "{{ vault_homelab_ssh_pubkey }}"
+      tags: [ssh_ansible]
+
+# ── SSH keys: remove the old one, node by node ────────────────────────────────
+# Plain workers, then the database node, then the control plane. serial: 1
+# stops at the first failure, with the later nodes untouched.
+- name: "Rotate | SSH keys: remove the old key"
+  hosts: "{{ (groups['k8s_workers'] | difference(groups['k8s_data']) | sort) + groups['k8s_data'] + groups['k8s_control_plane'] }}"
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Rotate | Your admin key"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_ssh_prune.yml
+        apply:
+          tags: [ssh_admin]
+      vars: *ssh_admin
+      when: step | default('check') == 'finish'
+      tags: [ssh_admin]
+
+    - name: "Rotate | The Ansible key"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_ssh_prune.yml
+        apply:
+          tags: [ssh_ansible]
+      vars: *ssh_ansible
+      when: step | default('check') == 'finish'
+      tags: [ssh_ansible]

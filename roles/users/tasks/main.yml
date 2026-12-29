@@ -2,6 +2,49 @@
 # roles/users/tasks/main.yml
 # Creates system users defined in group_vars/all.yml homelab_users.
 
+# "Set authorized SSH keys" below is exclusive: it removes every other key. If
+# secrets.sops.yaml ever holds a key the controller doesn't have, that locks
+# Ansible out of the node, so compare first and stop with nothing changed. On
+# a hardened node the probe has just logged in with this same private key, so
+# a match proves the key being kept works.
+- name: "Users | Public half of the key Ansible uses"
+  ansible.builtin.command:
+    argv: [ssh-keygen, -y, -P, "", -f, "{{ ansible_ssh_private_key_file | expanduser }}"]
+  register: _users_ansible_pub
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: "Users | secrets.sops.yaml has the key Ansible uses"
+  ansible.builtin.assert:
+    that:
+      - _users_ansible_pub.rc == 0
+      - _users_ansible_pub.stdout.split()[1] == (homelab_users | selectattr('name', 'equalto', 'homelab') | first).ssh_key.split()[1]
+    fail_msg: >-
+      vault_homelab_ssh_pubkey isn't the public half of
+      {{ ansible_ssh_private_key_file }}. Installing it would lock Ansible out of
+      {{ inventory_hostname }}, so nothing was changed. During a key rotation, run
+      playbooks/rotate.yml --tags ssh_ansible -e step=finish first
+      (docs/SECRETS_ROTATION.md).
+    quiet: true
+
+# This key has a passphrase, so only its .pub file can be compared.
+- name: "Users | secrets.sops.yaml has your admin key"
+  ansible.builtin.assert:
+    that: _users_admin_pub.split()[1] == (homelab_users | selectattr('name', 'equalto', 'admin') | first).ssh_key.split()[1]
+    fail_msg: >-
+      vault_admin_ssh_pubkey isn't {{ _users_admin_path }}. Installing it would
+      remove the key you log in with, so nothing was changed. During a key
+      rotation, run playbooks/rotate.yml --tags ssh_admin -e step=finish first
+      (docs/SECRETS_ROTATION.md).
+    quiet: true
+  vars:
+    _users_admin_path: "{{ ansible_ssh_private_key_file | expanduser | dirname }}/homelab-edge.pub"
+    _users_admin_pub: "{{ lookup('ansible.builtin.file', _users_admin_path) }}"
+
 - name: "Users | Ensure required groups exist"
   ansible.builtin.group:
     name: "{{ item }}"

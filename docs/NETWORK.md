@@ -65,12 +65,9 @@ rest) stops at the start until you disable it;
 ### Key Rotation
 
 Nodes join with **single-use, one-hour** auth keys that the `tailscale` role mints through the nodes' OAuth client
-(`vault_tailscale_oauth_client_id` / `_secret`), so there's no stored auth key to rotate. Rotate the OAuth client
-secrets (nodes' and admin) in the admin console, then update `secrets.sops.yaml` in a PR:
-
-```bash
-sops inventories/group_vars/all/secrets.sops.yaml
-```
+(`vault_tailscale_oauth_client_id` / `_secret`), so there's no stored auth key to rotate. To replace
+the OAuth clients (nodes' and admin), follow
+[SECRETS_ROTATION.md › Tailscale clients](./SECRETS_ROTATION.md#-tailscale-clients).
 
 ### MagicDNS
 

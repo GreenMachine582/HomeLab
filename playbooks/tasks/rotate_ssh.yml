@@ -1,0 +1,150 @@
+# playbooks/tasks/rotate_ssh.yml
+#
+# One SSH key, on every node, up to the point where the old key could go:
+#   check:  the secrets file, the controller's key and the nodes agree
+#   stage:  add <key>.new.pub next to the current key, and log in with it
+#   finish: the merged key logs in to every node; then switch the local files
+# rotate_ssh_prune.yml removes the old key afterwards, node by node.
+# Vars: rotate_name, rotate_user, rotate_key (path on the controller),
+# rotate_pubkey (from secrets.sops.yaml).
+
+- name: "Rotate | {{ rotate_name }}: key files on the controller"
+  ansible.builtin.stat:
+    path: "{{ rotate_key }}{{ item }}"
+    get_checksum: false
+  loop: ["", ".pub", ".new", ".new.pub"]
+  register: _rotate_files
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: "Rotate | {{ rotate_name }}: the current key pair is there"
+  ansible.builtin.assert:
+    that:
+      - _rotate_files.results[0].stat.exists
+      - _rotate_files.results[1].stat.exists
+    fail_msg: "{{ rotate_key }} or {{ rotate_key }}.pub is missing on the controller."
+    quiet: true
+  run_once: true
+
+# .new.pub goes last in the switch below, so it says whether that's complete.
+- name: "Rotate | {{ rotate_name }}: compare"
+  ansible.builtin.set_fact:
+    _rotate_pending: "{{ _rotate_files.results[3].stat.exists }}"
+    _rotate_secret: "{{ rotate_pubkey.split()[1] }}"
+    _rotate_local: "{{ lookup('ansible.builtin.file', rotate_key ~ '.pub').split()[1] }}"
+    _rotate_new: "{{ lookup('ansible.builtin.file', rotate_key ~ '.new.pub').split()[1] if _rotate_files.results[3].stat.exists else '' }}"
+
+- name: "Rotate | {{ rotate_name }}: keys the node trusts"
+  ansible.builtin.include_tasks: rotate_node_keys.yml
+
+# ── check ─────────────────────────────────────────────────────────────────────
+- name: "Rotate | {{ rotate_name }}: state"
+  ansible.builtin.debug:
+    msg: >-
+      {{ rotate_name }} on {{ inventory_hostname }}:
+      {{ 'in step: one key, the same in secrets.sops.yaml, on the controller and on the node.'
+         if _rotate_node_keys == [_rotate_secret] and _rotate_local == _rotate_secret and not _rotate_pending else
+         'rotation under way: ' ~ ('new key trusted' if _rotate_new in _rotate_node_keys else 'new key not staged')
+         ~ ', ' ~ ('merged' if _rotate_new == _rotate_secret else 'not merged') ~ '.'
+         if _rotate_pending else
+         'NOT in step (see the next task).' }}
+  when: step | default('check') == 'check'
+
+- name: "Rotate | {{ rotate_name }}: nothing unexpected"
+  ansible.builtin.assert:
+    that:
+      - _rotate_local in _rotate_node_keys
+      - _rotate_pending or _rotate_local == _rotate_secret
+      - _rotate_node_keys | difference([_rotate_local, _rotate_new]) | length == 0
+    fail_msg: >-
+      {{ rotate_user }} on {{ inventory_hostname }} trusts {{ _rotate_node_keys | length }} key(s).
+      The controller's {{ rotate_key | basename }} is
+      {{ 'one of them' if _rotate_local in _rotate_node_keys else 'NOT one of them' }}, and
+      {{ 'matches' if _rotate_local == _rotate_secret else 'does NOT match' }} secrets.sops.yaml.
+      Unknown keys: {{ _rotate_node_keys | difference([_rotate_local, _rotate_new]) | length }}.
+      If a finish was interrupted, run it again. See docs/SECRETS_ROTATION.md.
+    quiet: true
+  when: step | default('check') == 'check'
+
+# ── stage ─────────────────────────────────────────────────────────────────────
+- name: "Rotate | {{ rotate_name }}: a new key pair is waiting"
+  ansible.builtin.assert:
+    that:
+      - _rotate_files.results[2].stat.exists
+      - _rotate_files.results[3].stat.exists
+    fail_msg: "No {{ rotate_key }}.new(.pub). Make it: scripts/rotate-secret.sh new {{ rotate_name }}"
+    quiet: true
+  run_once: true
+  when: step | default('check') == 'stage'
+
+- name: "Rotate | {{ rotate_name }}: trust the new key next to the old"
+  ansible.posix.authorized_key:
+    user: "{{ rotate_user }}"
+    key: "{{ lookup('ansible.builtin.file', rotate_key ~ '.new.pub') }}"
+    state: present
+    exclusive: false
+  when: step | default('check') == 'stage'
+
+# ── finish: is the merged key the one we're about to keep? ────────────────────
+- name: "Rotate | {{ rotate_name }}: secrets.sops.yaml holds the key to keep"
+  ansible.builtin.assert:
+    that: _rotate_secret == (_rotate_new if _rotate_pending else _rotate_local)
+    fail_msg: >-
+      vault_*_ssh_pubkey in this clone isn't
+      {{ rotate_key | basename }}{{ '.new' if _rotate_pending else '' }}.pub.
+      Merge the PR that changes it and `git pull` first. Nothing was changed.
+    quiet: true
+  run_once: true
+  when: step | default('check') == 'finish'
+
+# ── stage and finish: the new key logs in to this node ────────────────────────
+- name: "Rotate | {{ rotate_name }}: test the key to keep"
+  ansible.builtin.include_tasks: rotate_login.yml
+  vars:
+    rotate_login_key: "{{ rotate_key }}{{ '.new' if _rotate_files.results[2].stat.exists else '' }}"
+  when: step | default('check') != 'check'
+
+- name: "Rotate | {{ rotate_name }}: it logs in"
+  ansible.builtin.assert:
+    that: _rotate_login.rc == 0
+    fail_msg: >-
+      {{ inventory_hostname }} didn't accept the new key for {{ rotate_user }}:
+      {{ (_rotate_login.stderr | trim).splitlines() | last | default('ssh exit ' ~ _rotate_login.rc, true) }}
+      The old key still works everywhere.
+      {{ 'This key has a passphrase, so load it first: ssh-add -t 2h ' ~ rotate_key
+         ~ ('.new' if _rotate_files.results[2].stat.exists else '') ~ '.' if rotate_name == 'ssh_admin' else '' }}
+      {{ 'Has step=stage run?' if step == 'finish' else '' }}
+    quiet: true
+  when: step | default('check') != 'check'
+
+- name: "Rotate | {{ rotate_name }}: staged"
+  ansible.builtin.debug:
+    msg: >-
+      Every node accepts the old and the new key. Next:
+      scripts/rotate-secret.sh write {{ rotate_name }} <worktree>, merge the PR,
+      `git pull`, then --tags {{ rotate_name }} -e step=finish.
+  run_once: true
+  when: step | default('check') == 'stage'
+
+# ── finish: switch the controller ─────────────────────────────────────────────
+# Every node has passed (any_errors_fatal). Safe to interrupt: .new.pub goes
+# last, and a re-run picks up from whichever files are left.
+- name: "Rotate | {{ rotate_name }}: switch the controller to the new key"
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      if [ -e "$KEY.new" ]; then
+        cp -p "$KEY" "$KEY.old"
+        cp -p "$KEY.pub" "$KEY.old.pub"
+        mv -f "$KEY.new" "$KEY"
+      fi
+      mv -f "$KEY.new.pub" "$KEY.pub"
+  environment:
+    KEY: "{{ rotate_key }}"
+  delegate_to: localhost
+  become: false
+  run_once: true
+  when:
+    - step | default('check') == 'finish'
+    - _rotate_pending

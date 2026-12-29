@@ -1,0 +1,145 @@
+# playbooks/tasks/rotate_ssh_prune.yml
+#
+# Removes every key but the merged one from one node. rotate_ssh.yml has
+# already logged in to every node with that key. The node puts the old file
+# back by itself after 5 minutes unless a new login works first (the pattern
+# roles/firewall uses for UFW). Vars: as in rotate_ssh.yml.
+
+- name: "Rotate | {{ rotate_name }}: keys the node trusts"
+  ansible.builtin.include_tasks: rotate_node_keys.yml
+
+# On the first node only: rehearse, and leave the others alone.
+- name: "Rotate | {{ rotate_name }}: does this node need the change?"
+  ansible.builtin.set_fact:
+    _rotate_rehearse: "{{ rollback_test | default(false) | bool }}"
+    _rotate_backups: "/var/lib/homelab-rotate/{{ rotate_user }}"
+    _rotate_before: "{{ _rotate_node_keys }}"
+    _rotate_prune: >-
+      {{ _rotate_node_keys != [rotate_pubkey.split()[1]]
+         and (not (rollback_test | default(false) | bool)
+              or inventory_hostname == ansible_play_hosts_all[0]) }}
+
+- name: "Rotate | {{ rotate_name }}: the rehearsal needs an old key to bring back"
+  ansible.builtin.assert:
+    that: _rotate_prune
+    fail_msg: "{{ inventory_hostname }} already trusts only the new key, so there's no rollback to rehearse."
+    quiet: true
+  when:
+    - _rotate_rehearse
+    - inventory_hostname == ansible_play_hosts_all[0]
+
+- name: "Rotate | {{ rotate_name }}: remove the old key, with a way back"
+  when: _rotate_prune
+  block:
+    # `at` only queues without atd. No rollback, no removal.
+    - name: "Rotate | {{ rotate_name }}: atd is running"
+      ansible.builtin.command: pgrep -x atd
+      changed_when: false
+
+    - name: "Rotate | {{ rotate_name }}: backup directory"
+      ansible.builtin.file:
+        path: "{{ _rotate_backups }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    # Each run has its own backup, so a job left by an interrupted run only
+    # ever restores that run's file, and does nothing once it's deleted.
+    - name: "Rotate | {{ rotate_name }}: back up and schedule the rollback"
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          backup="$(mktemp "$DIR/keys.XXXXXX")"
+          cp -p "$FILE" "$backup"
+          job="[ -f $backup ] && cp -p $backup $FILE.rollback && mv -f $FILE.rollback $FILE && rm -f $backup"
+          id="$(echo "$job" | at now + 5 minutes 2>&1 | sed -n "s/^job \([0-9]*\) at .*/\1/p")"
+          [ -n "$id" ]
+          echo "$id $backup"
+      environment:
+        DIR: "{{ _rotate_backups }}"
+        FILE: "{{ _rotate_file }}"
+      register: _rotate_rollback
+
+    - name: "Rotate | {{ rotate_name }}: keep only the merged key"
+      ansible.posix.authorized_key:
+        user: "{{ rotate_user }}"
+        key: "{{ rotate_pubkey }}"
+        state: present
+        exclusive: true
+
+    - name: "Rotate | {{ rotate_name }}: log in again"
+      ansible.builtin.include_tasks: rotate_login.yml
+      vars:
+        rotate_login_key: "{{ rotate_key }}"
+
+    - name: "Rotate | {{ rotate_name }}: the login works"
+      ansible.builtin.assert:
+        that: _rotate_login.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }} refused {{ rotate_user }} after the old key was
+          removed: {{ (_rotate_login.stderr | trim).splitlines() | last | default('ssh exit ' ~ _rotate_login.rc, true) }}
+          The node restores the old keys within 5 minutes. Wait, then run
+          rotate.yml without step= to see its state. Later nodes are untouched.
+        quiet: true
+
+    - name: "Rotate | {{ rotate_name }}: read the keys back"
+      ansible.builtin.include_tasks: rotate_node_keys.yml
+
+    - name: "Rotate | {{ rotate_name }}: only the merged key is left"
+      ansible.builtin.assert:
+        that: _rotate_node_keys == [rotate_pubkey.split()[1]]
+        fail_msg: "Unexpected keys left on {{ inventory_hostname }}. It restores the old file within 5 minutes."
+        quiet: true
+
+    - name: "Rotate | {{ rotate_name }}: rehearsal, wait for the node to roll back"
+      ansible.builtin.wait_for:
+        path: "{{ _rotate_rollback.stdout.split()[1] }}"
+        state: absent
+        timeout: 420
+      when: _rotate_rehearse
+
+    - name: "Rotate | {{ rotate_name }}: rehearsal, read the keys back"
+      ansible.builtin.include_tasks: rotate_node_keys.yml
+      when: _rotate_rehearse
+
+    - name: "Rotate | {{ rotate_name }}: rehearsal, the old keys are back"
+      ansible.builtin.assert:
+        that: _rotate_node_keys == _rotate_before
+        success_msg: >-
+          The rollback works: {{ inventory_hostname }} trusts the old and the new
+          key again. Now run step=finish without rollback_test.
+        fail_msg: "The rollback ran but {{ inventory_hostname }} doesn't have its old keys back. Don't go on."
+      when: _rotate_rehearse
+
+# Also reached with nothing to remove: a run interrupted after its login test
+# leaves a job that would bring the old key back.
+- name: "Rotate | {{ rotate_name }}: prove the key before cancelling a leftover rollback"
+  ansible.builtin.include_tasks: rotate_login.yml
+  vars:
+    rotate_login_key: "{{ rotate_key }}"
+  when: not _rotate_prune and not _rotate_rehearse
+
+- name: "Rotate | {{ rotate_name }}: cancel the rollback"
+  ansible.builtin.file:
+    path: "{{ _rotate_backups }}"
+    state: absent
+  when:
+    - not _rotate_rehearse
+    - _rotate_login.rc == 0
+
+- name: "Rotate | {{ rotate_name }}: remove the rollback job"
+  ansible.builtin.command: "atrm {{ _rotate_rollback.stdout.split()[0] }}"
+  changed_when: false
+  failed_when: false
+  when:
+    - _rotate_prune
+    - not _rotate_rehearse
+
+- name: "Rotate | {{ rotate_name }}: done on this node"
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} trusts only the new {{ rotate_name }} key.
+      {{ 'Next: ansible-playbook playbooks/bootstrap.yml --tags notify, so logins with the new key are recognised as Ansible.'
+         if rotate_name == 'ssh_ansible' and inventory_hostname == ansible_play_hosts_all[-1] else '' }}
+  when: not _rotate_rehearse

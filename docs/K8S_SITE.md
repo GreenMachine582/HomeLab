@@ -111,6 +111,8 @@ CA.
 4. Run `sops inventories/group_vars/all/secrets.sops.yaml` and add `vault_tailscale_admin_oauth_client_id` and
    `vault_tailscale_admin_oauth_client_secret` (see `secrets.sops.yaml.example`). Commit it in a PR.
 
+To replace it later, follow [SECRETS_ROTATION.md](./SECRETS_ROTATION.md#-tailscale-clients).
+
 </details>
 
 <details>
