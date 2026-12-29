@@ -111,8 +111,9 @@ It reports:
   (what homelab-cluster's HelmRelease must match), plus the Gateway API state;
 - from the controller (WSL): that `whoami.home.green-tech-hub.com` resolves to the Gateway (`gateway_lan_ip`)
   through the Cloudflare `*.home` record, that HTTPS returns 200 with a verified certificate, and that HTTP returns
-  the 301 redirect. It warns if any of these fail. The record is set by hand; see homelab-cluster
-  `docs/CLOUDFLARE.md` "Cloudflare setup". It probes `gateway_lan_ip:443` first. From home that goes over
+  the 301 redirect. It warns if any of these fail. Only the site LAN sees the 301: from home the tailnet policy
+  allows just `:443`, so no HTTP answer (`000`) is expected and doesn't warn. The record is set by hand;
+  see homelab-cluster `docs/CLOUDFLARE.md` "Cloudflare setup". It probes `gateway_lan_ip:443` first. From home that goes over
   laptop-01's Gateway /32 route; if it's unreachable, the warning points at the route (laptop-01 down, the /32 not
   approved, or Windows not accepting routes) instead of blaming the Gateway.
 
