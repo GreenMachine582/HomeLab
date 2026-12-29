@@ -288,7 +288,8 @@ The key is in two places: `secrets.sops.yaml` in git, and `/etc/kubernetes/enc/e
 
 ### Turning it on
 
-1. Add a key to `secrets.sops.yaml`, in a PR. In Git Bash, in the branch's Windows worktree:
+1. Add a key to `secrets.sops.yaml`, in a PR. In WSL, from the Windows worktree of your branch
+   (`cd /mnt/c/...`), then commit from Windows:
    ```bash
    f=inventories/group_vars/all/secrets.sops.yaml
    name=vault_k8s_etcd_encryption_key
@@ -315,6 +316,9 @@ If the new API server never becomes healthy, the old manifest is put back. Once 
 back: fix the cause and run the same command again. `kube-controller-manager` and `kube-scheduler` can take a few
 minutes to settle after a failed run; `-e encryption_allow_unhealthy=true` skips that check.
 
+If a run is cut off while it is going back (the controller loses its connection), `kube-apiserver.yaml` can be missing
+from `/etc/kubernetes/manifests`. The next run says so before anything else and prints the commands to recover.
+
 `cluster_status.yml` shows whether encryption is on and counts unencrypted Secrets.
 
 ### Rotating the key
@@ -334,7 +338,8 @@ One change per PR and apply. Give each new key a new name, and never change the 
 
 > [!CAUTION]
 > A snapshot needs the key it was taken with. Before restoring one from before a rotation, put the old entry back in
-> the list (second). The old value is in this file's git history.
+> the list (second). The old value is in the git history
+> of `secrets.sops.yaml`.
 
 ---
 
