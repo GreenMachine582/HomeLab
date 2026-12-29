@@ -36,6 +36,11 @@ tailscale_tailnet: "EDIT_BEFORE_USE"   # short tailnet name, e.g. mango-beaver (
 # set it in overrides.yml if that differs.
 dev_wsl_user: "{{ lookup('ansible.builtin.env', 'USER') }}"
 
+# MTU of WSL's eth0 (controller.yml --tags dev_wsl). It carries Tailscale's
+# 1280-byte packets plus 60 to 80 bytes of encryption, so keep it at 1360 or
+# more. 1500 suits Ethernet and Wi-Fi.
+dev_wsl_mtu: 1500
+
 # TCP ports your devices may reach on the Windows PC (tag:dev-pc) over the
 # tailnet, e.g. [3000, 8000] for dev servers. Empty: nothing reaches Windows.
 # Set in overrides.yml (tailscale/policy.hujson.j2, docs/REMOTE_ACCESS.md).

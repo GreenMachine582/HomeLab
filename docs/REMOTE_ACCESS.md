@@ -106,6 +106,8 @@ ansible-playbook playbooks/controller.yml --tags dev_wsl -K
 - Sets `[boot] systemd=true` in `/etc/wsl.conf`. This **doesn't start WSL**, at boot or ever. It only makes systemd
   WSL's init, so whenever WSL does start, `tailscaled` and `sshd` come up with it. If systemd wasn't already running,
   the play stops and asks you to run `wsl --shutdown` from Windows, reopen WSL, and run it again.
+- Sets `eth0`'s MTU to 1500 (`dev_wsl_mtu`) at every boot, through `homelab-wsl-mtu.service`. WSL can start at 1280, too
+  small for Tailscale's packets ([symptoms](./TROUBLESHOOTING.md#ssh-connects-then-stalls)).
 - Installs and starts `tailscaled`. It never creates an auth key.
 - Installs `openssh-server` and `libpam-google-authenticator`. Writes `/etc/ssh/sshd_config.d/00-dev-wsl.conf` (key
   then TOTP, only `dev_wsl_user`, no root, no passwords; sessions dropped about 3 minutes after the laptop goes
