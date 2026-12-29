@@ -51,7 +51,7 @@ Why these versions: 1.37 is out, but Cilium 1.20 is only tested on Kubernetes 1.
    `KUBECONFIG=~/.kube/homelab.conf` in `~/.bashrc`. kubectl and cilium are on laptop-01 as well (`homelab` user).
    Last, it writes `~/.ssh/config.d/homelab` (included from `~/.ssh/config`), so `ssh rpi-03` logs in as `admin` with
    the `homelab-edge` key on `ssh_port`, by MagicDNS name. Only that file is managed; the rest of `~/.ssh/config` is
-   yours. Re-run just this part with `--tags ssh_config`.
+   yours. Re-run just this part with `-K --tags ssh_config`.
 
 ---
 
@@ -216,7 +216,7 @@ Re-running it is also the recovery step when Flux is broken or was deleted.
 
 **Upgrading Flux:** bump `flux_version` in `group_vars/k8s.yml` (HomeLab PR). In a homelab-cluster PR, replace
 `gotk-components.yaml` with that release's `install.yaml`. Flux applies its own upgrade once that PR is merged. Then
-re-run `controller.yml --tags flux` for the CLI.
+re-run `controller.yml -K --tags flux` for the CLI.
 
 **Upgrading Kubernetes:** not with `cluster.yml`. Bump `k8s_version` in `group_vars/k8s.yml` (a Renovate PR; a new
 minor also lifts Renovate's cap), then run `k8s_upgrade.yml`: `kubeadm upgrade apply` on laptop-01, then
