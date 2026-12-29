@@ -19,7 +19,7 @@
 # node has more than one address on the LAN (it may send cluster traffic
 # from one the others don't trust). From the control plane: nodes, Cilium
 # nodes, pods, cilium status, each agent's L7 proxy state, pods stuck
-# Pending, Gateway API. From the controller: that
+# Pending, Gateway API, Secret encryption in etcd (counts only). From the controller: that
 # whoami.home.green-tech-hub.com resolves to the Gateway and answers over
 # HTTPS with a trusted cert. connectivity_test=true also runs
 # `cilium connectivity test` (it deploys test pods, then removes them);
@@ -370,6 +370,34 @@
     - name: "Status | Report"
       ansible.builtin.debug:
         msg: "{{ _cluster.results | map(attribute='stdout_lines') | list }}"
+
+    # Read from etcd itself, so it shows what is stored. etcdctl comes with
+    # roles/etcd_backup.
+    - name: "Status | Secret encryption"
+      block:
+        - name: "Status | Is Secret encryption on"
+          ansible.builtin.command: grep -q -- --encryption-provider-config= /etc/kubernetes/manifests/kube-apiserver.yaml
+          register: _encryption
+          changed_when: false
+          failed_when: _encryption.rc > 1
+          check_mode: false
+
+        - name: "Status | How Secrets are stored"
+          ansible.builtin.include_role:
+            name: kubeadm
+            tasks_from: encryption_check
+
+        - name: "Status | Secret encryption report"
+          ansible.builtin.debug:
+            msg: >-
+              {{ 'WARNING: ' if _encryption.rc == 0 and k8s_secrets_in_etcd.unencrypted | length > 0 else '' }}Secret
+              encryption {{ 'on' if _encryption.rc == 0 else 'off' }}:
+              {{ k8s_secrets_in_etcd.unencrypted | length }} of {{ k8s_secrets_in_etcd.total }} Secrets unencrypted
+              {{ '(etcd_encryption.yml rewrites them)' if _encryption.rc == 0 and k8s_secrets_in_etcd.unencrypted | length > 0 else '' }}
+      rescue:
+        - name: "Status | Secret encryption unknown"
+          ansible.builtin.debug:
+            msg: "WARNING: couldn't check how Secrets are stored in etcd (the error above)."
 
     # The deployed Helm values, decoded from the release Secret (no helm
     # binary needed). homelab-cluster's Cilium HelmRelease

@@ -4,6 +4,7 @@
 # snapshot through the real service, restores it into a scratch data dir,
 # runs a throwaway etcd on loopback ports 12379/12380, and checks the
 # restored data matches the cluster (kube-system exists, same node count).
+# With Secret encryption on, every restored Secret must be encrypted too.
 # Used by playbooks/etcd_restore_test.yml. The real restore is in
 # docs/K8S_CLUSTER.md.
 
@@ -100,6 +101,29 @@
           nodes {{ _restored_nodes | map('basename') | join(', ') }}.
       vars:
         _restored_nodes: "{{ _etcd_restored.results[1].stdout_lines | select | list }}"
+
+    - name: "etcd | Is Secret encryption on"
+      ansible.builtin.command: grep -q -- --encryption-provider-config= /etc/kubernetes/manifests/kube-apiserver.yaml
+      register: _etcd_encryption
+      changed_when: false
+      failed_when: _etcd_encryption.rc > 1
+
+    - name: "etcd | How the restored Secrets are stored"
+      ansible.builtin.include_role:
+        name: kubeadm
+        tasks_from: encryption_check
+      vars:
+        encryption_check_args: --endpoints={{ _etcd_test_endpoint }}
+      when: _etcd_encryption.rc == 0
+
+    - name: "etcd | Every restored Secret is encrypted"
+      ansible.builtin.assert:
+        that: k8s_secrets_in_etcd.unencrypted | length == 0
+        fail_msg: >-
+          Unencrypted in the snapshot: {{ k8s_secrets_in_etcd.unencrypted | join(', ') }}.
+          Run etcd_encryption.yml.
+        success_msg: "All {{ k8s_secrets_in_etcd.total }} restored Secrets are encrypted."
+      when: _etcd_encryption.rc == 0
 
   always:
     - name: "etcd | Stop the throwaway etcd"

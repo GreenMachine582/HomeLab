@@ -1,0 +1,38 @@
+---
+# roles/kubeadm/tasks/encryption_keys.yml
+# Reads k8s_etcd_encryption_keys (group_vars/k8s.yml) into _enc_keys and
+# checks it. Only encryption.yml and a first kubeadm init need the keys.
+# no_log wherever a value could be printed.
+
+- name: "Encryption | Read the keys"
+  block:
+    - name: "Encryption | Keys from secrets.sops.yaml"
+      ansible.builtin.set_fact:
+        _enc_keys: "{{ k8s_etcd_encryption_keys | to_json | from_json }}"
+      no_log: true
+  rescue:
+    - name: "Encryption | No key"
+      ansible.builtin.fail:
+        msg: >-
+          k8s_etcd_encryption_keys can't be read. Set vault_k8s_etcd_encryption_key in
+          inventories/group_vars/all/secrets.sops.yaml (docs/K8S_CLUSTER.md "Secret encryption").
+  tags: [k8s, kubeadm, init]
+
+# secretbox takes 32 bytes: 43 base64 characters and one "=".
+- name: "Encryption | Check the keys"
+  ansible.builtin.set_fact:
+    _enc_keys_ok: >-
+      {{ _enc_keys | length > 0
+         and (_enc_keys | map(attribute='name') | unique | length) == (_enc_keys | length)
+         and (_enc_keys | map(attribute='name') | select('match', '^[a-z0-9-]+$') | list | length) == (_enc_keys | length)
+         and (_enc_keys | map(attribute='secret') | select('match', '^[A-Za-z0-9+/]{43}=$') | list | length) == (_enc_keys | length) }}
+  no_log: true
+  tags: [k8s, kubeadm, init]
+
+- name: "Encryption | Refuse unusable keys"
+  ansible.builtin.fail:
+    msg: >-
+      k8s_etcd_encryption_keys needs at least one entry, unique names of a-z, 0-9 and "-",
+      and each secret 32 random bytes in base64 (head -c 32 /dev/urandom | base64).
+  when: not (_enc_keys_ok | bool)
+  tags: [k8s, kubeadm, init]

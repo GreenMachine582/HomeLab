@@ -1,0 +1,33 @@
+---
+# roles/kubeadm/tasks/encryption_rewrite.yml
+# One pass: every Secret is read and written back unchanged, and the API
+# server stores it with the first key. A Secret changed in between conflicts
+# and is caught by the next pass; a deleted one is gone. The Secrets only
+# pass through a pipe, and only counts are printed.
+
+- name: "Encryption | Pass {{ _enc_attempt }}"
+  when: k8s_secrets_in_etcd.pending | length > 0
+  block:
+    - name: "Encryption | Read and replace every Secret"
+      ansible.builtin.shell: |
+        set -o pipefail
+        out="$(kubectl get secrets -A -o json | kubectl replace -f - 2>&1)"
+        rc=$?
+        echo "replaced $(grep -c ' replaced$' <<<"$out"), errors $(grep -c -i '^error' <<<"$out"), exit $rc"
+      args:
+        executable: /bin/bash
+      register: _enc_replace
+      changed_when: true
+      failed_when: false
+      no_log: true
+
+    - name: "Encryption | Count what is left"
+      ansible.builtin.include_tasks: encryption_check.yml
+      vars:
+        encryption_check_want: "{{ _enc_first }}"
+
+    - name: "Encryption | Pass {{ _enc_attempt }} result"
+      ansible.builtin.debug:
+        msg: >-
+          {{ _enc_replace.stdout | default('no count') }};
+          {{ k8s_secrets_in_etcd.pending | length }} of {{ k8s_secrets_in_etcd.total }} left

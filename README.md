@@ -96,6 +96,7 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | `etcd_fetch.yml` | Newest etcd snapshot + PKI → `~/homelab-backups/etcd` |
 | `pg_dump_fetch.yml` | Newest Postgres dump from rpi-03 → `~/homelab-backups/postgres` |
 | `etcd_restore_test.yml` | Restore rehearsal into a throwaway etcd |
+| `etcd_encryption.yml` | [Encrypts Secrets in etcd](./docs/K8S_CLUSTER.md#-secret-encryption) on the running cluster, and applies key changes. Dry run without `-e confirm=true` |
 | `pg_restore_test.yml` | Restore rehearsal: the newest fetched Postgres dump into a throwaway pod |
 | `alert_test.yml` | Alerting rehearsal: a crash loop and a failed `pg_dump` Job must alert in Discord `#alerts` |
 | `identify_nodes.yml` | Finds and identifies freshly imaged nodes on the site LAN |

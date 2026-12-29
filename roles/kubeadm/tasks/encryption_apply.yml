@@ -1,0 +1,101 @@
+---
+# roles/kubeadm/tasks/encryption_apply.yml
+# The changes, in order, each only if encryption_plan.yml found it needed:
+# snapshot, API server, ConfigMap, rewrite, proof, etcd clean-up.
+
+- name: "Encryption | Snapshot etcd before changing anything"
+  ansible.builtin.systemd:
+    name: homelab-etcd-snapshot.service
+    state: started
+  when: _enc_need_restart | bool or _enc_need_rewrite | bool
+
+- name: "Encryption | API server"
+  ansible.builtin.include_tasks: encryption_apiserver.yml
+  when: _enc_need_restart | bool
+
+# The API server is healthy, so these have served their purpose. The old key
+# file holds keys.
+- name: "Encryption | Remove the copies of the old settings"
+  ansible.builtin.file:
+    path: "{{ k8s_etcd_encryption_dir }}/{{ item }}"
+    state: absent
+  loop:
+    - kube-apiserver.yaml.before
+    - encryption-config.yaml.before
+    - kube-apiserver.yaml.new
+    - kube-apiserver.yaml.failed
+
+# Only after the API server is healthy: kubeadm upgrade apply reads this.
+- name: "Encryption | Keep the settings in kubeadm-config"
+  ansible.builtin.command:
+    cmd: kubectl replace -f -
+    stdin: >-
+      {{ _cm | combine({'data': _cm.data | combine({'ClusterConfiguration': _enc_new_cc | to_nice_yaml(indent=2)})})
+         | to_json }}
+  vars:
+    _cm: "{{ _enc_cm_raw.stdout | from_json }}"
+  changed_when: true
+  when: _enc_need_configmap | bool
+
+# From here on there is no way back: Secrets are stored encrypted, so the
+# settings stay. A failed run is finished by running it again.
+- name: "Encryption | Rewrite every Secret with {{ _enc_first }}"
+  ansible.builtin.include_tasks: encryption_rewrite.yml
+  loop: [1, 2, 3, 4, 5]
+  loop_control:
+    loop_var: _enc_attempt
+  when: _enc_need_rewrite | bool and k8s_secrets_in_etcd.pending | length > 0
+
+- name: "Encryption | Prove it from etcd"
+  ansible.builtin.include_tasks: encryption_check.yml
+  vars:
+    encryption_check_want: "{{ _enc_first }}"
+
+- name: "Encryption | Every Secret is stored with {{ _enc_first }}"
+  ansible.builtin.fail:
+    msg: >-
+      {{ k8s_secrets_in_etcd.pending | length }} Secrets are not stored with {{ _enc_first }} yet:
+      {{ k8s_secrets_in_etcd.pending | join(', ') }}. Fix what stops them being updated and run this again.
+      The API server keeps its encryption settings.
+  when: k8s_secrets_in_etcd.pending | length > 0
+
+# Old revisions, and freed pages in the database file, still hold the earlier
+# plain values, and a snapshot copies them.
+- name: "Encryption | Clean up etcd"
+  when: _enc_need_clean | bool
+  block:
+    - name: "Encryption | Compact and defragment etcd"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        e() {
+          etcdctl --endpoints=https://127.0.0.1:2379 --command-timeout=5m \
+            --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+            --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt \
+            --key=/etc/kubernetes/pki/etcd/healthcheck-client.key "$@"
+        }
+        rev="$(e endpoint status --write-out=json \
+          | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["Status"]["header"]["revision"])')"
+        # The API server compacts too, and may have got to this revision first.
+        out="$(e compaction --physical "$rev" 2>&1)" || grep -q "has been compacted" <<<"$out" || { echo "$out"; exit 1; }
+        e defrag
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: "Encryption | Snapshot the clean database"
+      ansible.builtin.systemd:
+        name: homelab-etcd-snapshot.service
+        state: started
+
+    - name: "Encryption | Mark the rewrite finished"
+      ansible.builtin.copy:
+        dest: "{{ k8s_etcd_encryption_dir }}/rewritten-with"
+        content: "{{ _enc_first }}"
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: "Encryption | Done"
+  ansible.builtin.debug:
+    msg: >-
+      {{ k8s_secrets_in_etcd.total }} Secrets in etcd, all stored encrypted with {{ _enc_first }}.

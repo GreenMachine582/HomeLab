@@ -65,6 +65,8 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
 - `overrides.yml` lives **only on the WSL controller** and is never committed.
 - Cluster secrets are SOPS + age in `homelab-cluster`. Flux's key lives in `~/.config/sops/age/flux.agekey`,
   separate from your own age key, and `flux_bootstrap.yml` uploads it as the `sops-age` secret.
+- Secrets in etcd are encrypted with `vault_k8s_etcd_encryption_key`. Never change the value of a key in use: rotation
+  adds a new one (`docs/K8S_CLUSTER.md` "Secret encryption").
 
 ## Key Commands
 
@@ -76,6 +78,7 @@ ansible-playbook playbooks/controller.yml -K          # controller toolchain, k8
 ansible-playbook playbooks/bootstrap.yml --limit laptop-01   # harden a node, join the tailnet, firewall
 ansible-playbook playbooks/cluster.yml                # kubeadm + Cilium + etcd backups
 ansible-playbook playbooks/flux_bootstrap.yml         # install or repair Flux
+ansible-playbook playbooks/etcd_encryption.yml        # Secrets encrypted in etcd; dry run without -e confirm=true
 ansible-playbook playbooks/cluster_status.yml         # read-only health report, safe any time
 ansible-playbook playbooks/run.yml -e cmd='uptime'   # a command on the nodes; not ad-hoc ansible, which skips the probe
 scripts/monthly_patch.sh                              # monthly node patching (docs/K8S_PATCHING.md)

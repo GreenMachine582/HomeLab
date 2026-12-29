@@ -4,3 +4,12 @@
 # Where the admin kubeconfig lands on the controller (WSL). Use it with
 # KUBECONFIG=~/.kube/homelab.conf kubectl ...
 k8s_controller_kubeconfig: "{{ lookup('env', 'HOME') }}/.kube/homelab.conf"
+
+k8s_apiserver_manifest: /etc/kubernetes/manifests/kube-apiserver.yaml
+
+# How long etcd_encryption.yml waits for the changed API server, in 5 s steps,
+# before it goes back.
+k8s_etcd_encryption_wait_retries: 60
+# And for the old one after going back. Longer: kubelet waits up to 5 minutes
+# before it starts a container again that has been crashing.
+k8s_etcd_encryption_rollback_retries: 96
