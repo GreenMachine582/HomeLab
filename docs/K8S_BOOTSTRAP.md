@@ -35,17 +35,18 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
    cd ~/homelab && git switch main && git pull   # main: the released code
    ansible-playbook playbooks/controller.yml -K
    ```
-   On a **new controller**, do this first. Every playbook needs `sops`, your age key and the collections to read its
-   secrets, and `controller.yml` is a playbook too:
+   On a **new controller**, run the bootstrap script before that. Every playbook needs Ansible, `sops`, the
+   collections and your age key to read its secrets, and `controller.yml` is a playbook too:
    ```bash
-   v=$(sed -n 's/^sops_version: "\(.*\)"/\1/p' inventories/group_vars/k8s.yml)
-   cd "$(mktemp -d)" && u=https://github.com/getsops/sops/releases/download/v$v
-   curl -fLO "$u/sops-v$v.linux.amd64" && curl -fLO "$u/sops-v$v.checksums.txt"
-   sha256sum -c --ignore-missing "sops-v$v.checksums.txt" && sudo install "sops-v$v.linux.amd64" /usr/local/bin/sops
-   cd ~/homelab && ansible-galaxy collection install -r requirements.yml
+   scripts/bootstrap-controller.sh   # as your own user, not with sudo
    ```
-   Restore `~/.config/sops/age/keys.txt` from the offline backup
-   ([Age keys](./K8S_CLUSTER.md#️-age-keys)), then check it with `sops -d <file> >/dev/null`.
+   It installs curl and Ansible (from apt, if missing), sops and age at the pinned versions with their SHA-256
+   checked, and the collections. Then it checks for `overrides.yml` (next step) and your age key, and that `sops` can
+   decrypt the secrets. If something is missing, it says what to do and stops. It's safe to run again.
+
+   > [!NOTE]
+   > The script never creates or copies a key. Restore `~/.config/sops/age/keys.txt` from the offline backup
+   > ([Age keys](./K8S_CLUSTER.md#️-age-keys)); the script prints the command.
 2. **Node IPs**: add these to `inventories/group_vars/all/overrides.yml` (gitignored), and pin them with router DHCP
    reservations:
    ```yaml

@@ -8,6 +8,9 @@
 #
 #   ansible-playbook playbooks/controller.yml -K
 #
+# A new controller runs scripts/bootstrap-controller.sh first: like every
+# playbook, this one needs sops, your age key and the collections.
+#
 # Installs: sshpass (first password-based bootstrap), the Ansible
 # collections, kubectl, cilium-cli and flux at the cluster's versions, sops
 # and age (homelab-cluster secrets, pinned releases), cloudflared (the tunnel), the k8s-api
@@ -40,6 +43,7 @@
     cilium_cli_version: "{{ hostvars[_cp]['cilium_cli_version'] }}"
     flux_version: "{{ hostvars[_cp]['flux_version'] }}"
     sops_version: "{{ hostvars[_cp]['sops_version'] }}"
+    sops_sha256: "{{ hostvars[_cp]['sops_sha256'] }}"
     age_version: "{{ hostvars[_cp]['age_version'] }}"
     age_sha256: "{{ hostvars[_cp]['age_sha256'] }}"
     cloudflared_version: "{{ hostvars[_cp]['cloudflared_version'] }}"

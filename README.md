@@ -69,6 +69,9 @@ Details: [docs/K8S_SITE.md](./docs/K8S_SITE.md).
 Everything runs from the WSL clone `~/homelab`. Edit and commit in the Windows clone (see
 [CONTRIBUTING.md](./CONTRIBUTING.md)).
 
+On a new controller, run `scripts/bootstrap-controller.sh` first: no playbook starts without what it installs and
+checks ([K8S_BOOTSTRAP.md](./docs/K8S_BOOTSTRAP.md#-before-the-first-run)).
+
 ```bash
 ansible-playbook playbooks/controller.yml -K          # 🧰 controller: kubectl, cilium-cli, flux, sops, age, cloudflared
 ansible-playbook playbooks/bootstrap.yml              # 🛡️ nodes: hardening, users, Tailscale, firewall (M1)
