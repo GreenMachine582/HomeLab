@@ -122,7 +122,9 @@ ansible-playbook playbooks/<playbook>.yml \
 ### Secrets aren't decrypted
 
 **`secrets.sops.yaml wasn't decrypted`**: the `community.sops` collection is missing. Run
-`ansible-galaxy collection install -r requirements.yml` from the repo root.
+`ansible-galaxy collection install -r requirements.yml` from the repo root. On a new controller, run
+`scripts/bootstrap-controller.sh` instead ([K8S_BOOTSTRAP.md](./K8S_BOOTSTRAP.md#-before-the-first-run)): it
+installs `sops` and the collections, and says what else is missing.
 
 **`Failed to get the data key`, or `sops` not found**: check that `sops` runs and that your age key is in place:
 

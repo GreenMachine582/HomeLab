@@ -47,10 +47,11 @@
     creates: "/opt/flux/v{{ flux_version }}/flux"
   tags: [client, flux]
 
+# Pinned sums, as for age below (group_vars/k8s.yml says why).
 - name: "Client | Download sops {{ sops_version }}"
   ansible.builtin.get_url:
     url: "https://github.com/getsops/sops/releases/download/v{{ sops_version }}/sops-v{{ sops_version }}.linux.{{ _gitops_arch }}"
-    checksum: "sha256:https://github.com/getsops/sops/releases/download/v{{ sops_version }}/sops-v{{ sops_version }}.checksums.txt"
+    checksum: "sha256:{{ sops_sha256[_gitops_arch] }}"
     dest: "/opt/sops/v{{ sops_version }}/sops"
     mode: "0755"
   tags: [client, sops]
