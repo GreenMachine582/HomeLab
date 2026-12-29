@@ -108,8 +108,8 @@ CA.
 2. Scopes: **General → Policy File: Write** and **Devices → Core: Write**. Nothing else. Core write asks for tags:
    pick `tag:homelab`.
 3. Generate, then copy the client ID and the secret (`tskey-client-…`). The secret is shown only once.
-4. Run `ansible-vault edit inventories/group_vars/all/vault.yml` and add `vault_tailscale_admin_oauth_client_id` and
-   `vault_tailscale_admin_oauth_client_secret` (see `vault.yml.example`).
+4. Run `sops inventories/group_vars/all/secrets.sops.yaml` and add `vault_tailscale_admin_oauth_client_id` and
+   `vault_tailscale_admin_oauth_client_secret` (see `secrets.sops.yaml.example`). Commit it in a PR.
 
 </details>
 

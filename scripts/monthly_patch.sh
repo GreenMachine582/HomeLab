@@ -252,11 +252,8 @@ if $DO_PULL; then
   info "main at $(git log -1 --format='%h %s')"
 fi
 
-if [[ -z "${ANSIBLE_VAULT_PASSWORD_FILE:-}" ]]; then
-  warn "ANSIBLE_VAULT_PASSWORD_FILE isn't set (CLAUDE.md "Secrets"); a play that reads the vault will fail."
-elif [[ ! -r "$ANSIBLE_VAULT_PASSWORD_FILE" ]]; then
-  die "Pre-checks" "ANSIBLE_VAULT_PASSWORD_FILE ($ANSIBLE_VAULT_PASSWORD_FILE) isn't readable."
-fi
+sops -d inventories/group_vars/all/secrets.sops.yaml 2>"$LOG_DIR/00-sops.log" >/dev/null \
+  || die "Pre-checks" "sops can't decrypt secrets.sops.yaml, which every play reads: $(tail -n 2 "$LOG_DIR/00-sops.log")"
 
 kubectl get nodes --request-timeout=10s >"$LOG_DIR/00-nodes.log" 2>&1 \
   || die "Pre-checks" "kubectl can't reach the API: $(tail -n 2 "$LOG_DIR/00-nodes.log"). Over Tailscale? (docs/REMOTE_ACCESS.md)"

@@ -4,5 +4,5 @@
 
 # List of system users to create. Real definitions live in group_vars/all/main.yml.
 # Each entry: name, groups, shell, ssh_key, sudo_passwordless, sudo_commands (optional),
-# password (optional, plaintext from the vault; only set where the account has none).
+# password (optional, plaintext from secrets.sops.yaml; only set where the account has none).
 homelab_users: []

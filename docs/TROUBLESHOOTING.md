@@ -119,20 +119,19 @@ ansible-playbook playbooks/<playbook>.yml \
   --start-at-task "Task name here"
 ```
 
-### Vault decryption error
+### Secrets aren't decrypted
 
-```
-ERROR! Decryption failed (no vault secrets would decrypt)
-```
+**`secrets.sops.yaml wasn't decrypted`**: the `community.sops` collection is missing. Run
+`ansible-galaxy collection install -r requirements.yml` from the repo root.
 
-Cause: wrong `.vault_pass` file or the vault was created with a different password.
+**`Failed to get the data key`, or `sops` not found**: check that `sops` runs and that your age key is in place:
 
 ```bash
-# Test vault access
-ansible-vault view inventories/group_vars/all/vault.yml
+sops -d inventories/group_vars/all/secrets.sops.yaml >/dev/null && echo OK
 ```
 
-If access fails, the password is wrong. If the vault file is lost or corrupted, recreate it from `inventories/group_vars/all/vault.yml.example` — the vault is gitignored and cannot be restored from git.
+If the key at `~/.config/sops/age/keys.txt` is lost, restore it from the offline backup
+([Age keys](./K8S_CLUSTER.md#️-age-keys)). The encrypted file itself is in git.
 
 
 ### "sudo: a password is required" during bootstrap
@@ -207,7 +206,7 @@ journalctl -u tailscaled --no-pager -n 50
 
 **Check 2 — Has the auth key expired?**
 
-Same fix as [Node not appearing in Tailscale admin console](#node-not-appearing-in-tailscale-admin-console) above — re-authenticate with a new key and update `vault.yml` if the OAuth client changed.
+Same fix as [Node not appearing in Tailscale admin console](#node-not-appearing-in-tailscale-admin-console) above — re-authenticate with a new key and update `secrets.sops.yaml` if the OAuth client changed.
 
 **Check 3 — ACL blocking the connection?**
 

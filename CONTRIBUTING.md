@@ -120,7 +120,7 @@ exact tags.
 |-------------------------------|----------|
 | 🪟 Windows (OneDrive) `HomeLab/` | Editing, committing (signed) and pushing |
 | 🌳 Windows `~/dev/wt/GreenMachine582-HomeLab/…` | One worktree per branch, from `rk wt start <type>/<desc>` (Claude sessions) |
-| 🐧 WSL `~/homelab`               | Running Ansible. It holds `vault.yml`, `.vault_pass`, `overrides.yml` and the SSH keys |
+| 🐧 WSL `~/homelab`               | Running Ansible. It holds `overrides.yml` and the SSH keys |
 
 > [!IMPORTANT]
 > **Commit and push from Windows.** Windows git signs commits with an SSH key. WSL git has no signing key, so its
@@ -214,8 +214,7 @@ the old one.
   A held version also gets a `packageRules` entry with an `allowedVersions` cap, `dependencyDashboardApproval: true`
   and a description saying why. The cap is the hold: approving an update in the dashboard or the Mend portal can't
   move past it, only a PR that lifts it.
-- [ ] 🔐 Never commit `vault.yml`, `.vault_pass`, `overrides.yml`, keys or tokens. They're gitignored. Keep it that
-  way.
+- [ ] 🔐 Never commit `overrides.yml`, keys or tokens. Secrets go in `secrets.sops.yaml`, edited only with `sops`.
 
 > [!WARNING]
 > A free-form `shell:`/`command:` block can't contain an apostrophe, even in a comment. Ansible's argument splitter
@@ -235,7 +234,7 @@ the repo settings to have before the first invite, inviting, and their setup. Ro
 - 🌳 **Their setup:** SSH commit signing, `pre-commit install` (`.pre-commit-config.yaml`), then `rk install --hooks`
   and one `rk wt start <type>/<desc>` per change.
 - 📝 **PR titles** are plain sentences, not Conventional Commits ([PR titles](#pr-titles)). Commits stay conventional.
-- 🐧 **No controller access:** the WSL clone, `vault.yml`, `.vault_pass`, `overrides.yml`, the SSH keys and the CA
+- 🐧 **No controller access:** the WSL clone, your age key, `overrides.yml`, the SSH keys and the CA
   stay with you. They don't run playbooks against the nodes. You do, after review.
 - 🧪 **Playbook PRs:** they fill in the [⚙️ Ansible changes](#️-ansible-changes) checklist as far as they can without
   the nodes. You review the diff and the CI results, not by running the branch. The controller holds the keys, so it

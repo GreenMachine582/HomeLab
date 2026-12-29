@@ -11,7 +11,7 @@
 #   ansible-playbook playbooks/tailscale_admin.yml -e confirm=true  # apply
 #
 # Needs an OAuth client separate from the nodes' one, with scopes
-# "Policy File" (write) and "Devices: Core" (write), in vault.yml as
+# "Policy File" (write) and "Devices: Core" (write), in secrets.sops.yaml as
 # vault_tailscale_admin_oauth_client_id / _secret. Optional in overrides.yml:
 # tailscale_admin_login (your login email, enables the policy's tests).
 # See docs/K8S_SITE.md.
@@ -23,7 +23,7 @@
 
   # ssh_port, lan_subnet, lan_gateway, gateway_lan_ip, tailscale_subnet_router,
   # tailscale_site_lan_access, tailscale_admin_login and the vault_* values all
-  # live in group_vars/all (overrides.yml, vault.yml), which localhost sees
+  # live in group_vars/all (overrides.yml, secrets.sops.yaml), which localhost sees
   # directly. Break-glass: -e tailscale_site_lan_access=true.
   vars:
     tailscale_site_route: "{{ lan_subnet if tailscale_subnet_router | default(false) | bool else '' }}"
@@ -32,6 +32,10 @@
     _api: https://api.tailscale.com/api/v2
 
   tasks:
+    - name: "Tailscale admin | Secrets are decrypted"
+      ansible.builtin.import_tasks: tasks/check_secrets.yml
+      tags: [always]
+
     - name: "Tailscale admin | Get an API token"
       ansible.builtin.uri:
         url: "{{ _api }}/oauth/token"
