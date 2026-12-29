@@ -1,0 +1,29 @@
+---
+# roles/kubeadm/tasks/encryption_check.yml
+# Sets k8s_secrets_in_etcd (files/etcd_secrets.py): how the Secrets are stored,
+# read from etcd itself. Shared by encryption.yml, cluster_status.yml and the
+# etcd restore rehearsal. Needs etcdctl (roles/etcd_backup).
+#
+# Vars:
+#   encryption_check_args   etcdctl arguments; default: the live etcd
+#   encryption_check_want   a key name, to list the Secrets not stored with it
+
+- name: "Encryption | How Secrets are stored in etcd"
+  ansible.builtin.script:
+    cmd: >-
+      etcd_secrets.py {{ encryption_check_args | default(_etcd_live_args) }}
+      {{ ('--want ' ~ encryption_check_want) if encryption_check_want | default('') else '' }}
+    executable: python3
+  vars:
+    _etcd_live_args: >-
+      --endpoints=https://127.0.0.1:2379
+      --cacert=/etc/kubernetes/pki/etcd/ca.crt
+      --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt
+      --key=/etc/kubernetes/pki/etcd/healthcheck-client.key
+  register: _enc_check
+  changed_when: false
+  check_mode: false
+
+- name: "Encryption | Record it"
+  ansible.builtin.set_fact:
+    k8s_secrets_in_etcd: "{{ _enc_check.stdout | from_json }}"

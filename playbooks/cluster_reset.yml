@@ -64,6 +64,7 @@
         - /etc/cni/net.d
         - /var/lib/cni
         - /var/lib/etcd
+        - /etc/kubernetes/enc
         - /etc/kubernetes/kubeadm-config.yaml
         - /home/homelab/.kube/config
 

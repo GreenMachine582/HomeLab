@@ -1,0 +1,25 @@
+---
+# roles/kubeadm/tasks/encryption_keyfile.yml
+# Writes the API server's EncryptionConfiguration from _enc_keys
+# (encryption_keys.yml). It's outside pki/, which the etcd snapshot job
+# archives next to each snapshot.
+
+- name: "Encryption | Config directory"
+  ansible.builtin.file:
+    path: "{{ k8s_etcd_encryption_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+  tags: [k8s, kubeadm, init]
+
+- name: "Encryption | Config file with the keys"
+  ansible.builtin.template:
+    src: encryption-config.yaml.j2
+    dest: "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml"
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  diff: false
+  tags: [k8s, kubeadm, init]

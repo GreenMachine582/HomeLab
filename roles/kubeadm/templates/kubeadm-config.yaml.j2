@@ -20,6 +20,17 @@ networking:
   podSubnet: {{ k8s_pod_cidr }}
   serviceSubnet: {{ k8s_service_cidr }}
 apiServer:
+  # Secrets encrypted in etcd from the first one (tasks/encryption_keyfile.yml
+  # writes the file before init).
+  extraArgs:
+    - name: encryption-provider-config
+      value: {{ k8s_etcd_encryption_dir }}/encryption-config.yaml
+  extraVolumes:
+    - name: encryption-config
+      hostPath: {{ k8s_etcd_encryption_dir }}
+      mountPath: {{ k8s_etcd_encryption_dir }}
+      readOnly: true
+      pathType: Directory
   certSANs:
     - {{ k8s_api_name }}
     - {{ inventory_hostname }}

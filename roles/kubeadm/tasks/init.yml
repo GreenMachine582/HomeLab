@@ -12,6 +12,22 @@
     mode: "0600"
   tags: [k8s, kubeadm, init]
 
+# Before a first init only: on a running cluster the key file is changed by
+# etcd_encryption.yml, which restarts and checks the API server.
+- name: "kubeadm | Is the control plane initialised"
+  ansible.builtin.stat:
+    path: /etc/kubernetes/admin.conf
+  register: _kubeadm_admin_conf
+  tags: [k8s, kubeadm, init]
+
+- name: "kubeadm | Secret encryption key"
+  ansible.builtin.import_tasks: encryption_keys.yml
+  when: not _kubeadm_admin_conf.stat.exists
+
+- name: "kubeadm | Secret encryption config"
+  ansible.builtin.import_tasks: encryption_keyfile.yml
+  when: not _kubeadm_admin_conf.stat.exists
+
 # Swap stays on with failSwapOn: false (see the template), so the Swap
 # preflight check is expected to complain.
 - name: "kubeadm | Initialise the control plane"

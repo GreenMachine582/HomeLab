@@ -1,0 +1,200 @@
+---
+# roles/kubeadm/tasks/encryption_apiserver.yml
+# Writes the key file, changes the API server manifest (or restarts the API
+# server, which reads the file only at start) and waits for the new process.
+#
+# Going back is only for an API server that never came up healthy. Even then a
+# Secret may have been written with a key the old settings lack, so it is
+# stopped first and etcd is asked. After it has been healthy nothing here goes
+# back: removing the key would make Secrets written since unreadable.
+
+- name: "Encryption | Config directory"
+  ansible.builtin.file:
+    path: "{{ k8s_etcd_encryption_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# Outside manifests/: kubelet would run a copy there as a second static pod.
+# force: false keeps the original if an earlier run was interrupted.
+- name: "Encryption | Keep the current manifest"
+  ansible.builtin.copy:
+    src: "{{ _enc_manifest }}"
+    dest: "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.before"
+    remote_src: true
+    force: false
+    mode: "0600"
+
+- name: "Encryption | Keep the current key file"
+  ansible.builtin.copy:
+    src: "{{ _enc_config }}"
+    dest: "{{ _enc_config }}.before"
+    remote_src: true
+    force: false
+    mode: "0600"
+  no_log: true
+  diff: false
+  when: _enc_config_stat.stat.exists
+
+- name: "Encryption | Change the API server"
+  block:
+    - name: "Encryption | Key file"
+      ansible.builtin.include_tasks: encryption_keyfile.yml
+
+    - name: "Encryption | New manifest"
+      ansible.builtin.command:
+        cmd: kubeadm init phase control-plane apiserver --config {{ _enc_tmp.path }}/kubeadm.yaml
+      changed_when: true
+      when: _enc_need_manifest | bool
+
+    # Same manifest, new keys: kubelet starts the container again.
+    - name: "Encryption | Restart the API server"
+      ansible.builtin.shell: |
+        set -o pipefail
+        id="$(crictl ps --name '^kube-apiserver$' -q)" && [ -n "$id" ] && crictl stop "$id"
+      args:
+        executable: /bin/bash
+      changed_when: true
+      when: not (_enc_need_manifest | bool)
+
+    - name: "Encryption | Wait for the new API server to be healthy"
+      ansible.builtin.script:
+        cmd: apiserver_state.py {{ _enc_config }}
+        executable: python3
+      register: _enc_wait
+      until: >-
+        _enc_wait.stdout is defined
+        and (_enc_wait.stdout | from_json).flag
+        and (_enc_wait.stdout | from_json).fresh
+        and (_enc_wait.stdout | from_json).ready
+      retries: "{{ k8s_etcd_encryption_wait_retries }}"
+      delay: 5
+      changed_when: false
+
+  rescue:
+    - name: "Encryption | Stop the API server"
+      ansible.builtin.command: mv {{ _enc_manifest }} {{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.failed
+      args:
+        removes: "{{ _enc_manifest }}"
+      changed_when: true
+
+    - name: "Encryption | Wait until it has stopped"
+      ansible.builtin.script:
+        cmd: apiserver_state.py {{ _enc_config }}
+        executable: python3
+      register: _enc_stopped
+      until: _enc_stopped.stdout is defined and not (_enc_stopped.stdout | from_json).running
+      retries: 60
+      delay: 2
+      changed_when: false
+
+    # etcd is its own static pod, and nothing writes to it now.
+    - name: "Encryption | What was written meanwhile"
+      ansible.builtin.include_tasks: encryption_check.yml
+
+    # The old settings read a key only if the old manifest used the key file at
+    # all: an interrupted earlier run can leave a copy of a newer file.
+    - name: "Encryption | Look for the old key file"
+      ansible.builtin.stat:
+        path: "{{ _enc_config }}.before"
+      register: _enc_before
+
+    - name: "Encryption | Read the old manifest"
+      ansible.builtin.slurp:
+        src: "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.before"
+      register: _enc_old_manifest
+
+    - name: "Encryption | Read the old key file"
+      ansible.builtin.slurp:
+        src: "{{ _enc_config }}.before"
+      register: _enc_old_config
+      no_log: true
+      when: _enc_before.stat.exists
+
+    - name: "Encryption | Keys the old settings can read"
+      ansible.builtin.set_fact:
+        _enc_old_names: >-
+          {{ (_enc_old_config.content | b64decode | from_yaml).resources[0].providers[0].secretbox['keys']
+             | map(attribute='name') | list
+             if _enc_before.stat.exists
+             and '--encryption-provider-config=' in (_enc_old_manifest.content | b64decode)
+             else [] }}
+      no_log: true
+
+    - name: "Encryption | Can the old settings still read everything"
+      ansible.builtin.set_fact:
+        _enc_lost: "{{ k8s_secrets_in_etcd.by_key.keys() | difference(_enc_old_names) }}"
+
+    - name: "Encryption | Keep the new settings, Secrets need them"
+      when: _enc_lost | length > 0
+      block:
+        - name: "Encryption | Put the new manifest back"
+          ansible.builtin.command: mv {{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.failed {{ _enc_manifest }}
+          changed_when: true
+
+        - name: "Encryption | Stop here"
+          ansible.builtin.fail:
+            msg: >-
+              The new API server did not report healthy, but Secrets are already stored with
+              {{ _enc_lost | join(', ') }}, so the old settings are NOT restored. The new manifest is back in place.
+              Look at it with crictl ps -a and crictl logs, fix the cause, and run this again to continue.
+
+    # The key file from before, or none if there was none.
+    - name: "Encryption | Restore the old key file"
+      ansible.builtin.copy:
+        src: "{{ _enc_config }}.before"
+        dest: "{{ _enc_config }}"
+        remote_src: true
+        mode: "0600"
+      no_log: true
+      diff: false
+      when: _enc_before.stat.exists
+
+    - name: "Encryption | Remove the key file again"
+      ansible.builtin.file:
+        path: "{{ _enc_config }}"
+        state: absent
+      when: not _enc_before.stat.exists
+
+    - name: "Encryption | Restore the old manifest"
+      ansible.builtin.copy:
+        src: "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.before"
+        dest: "{{ _enc_manifest }}"
+        remote_src: true
+        mode: "0600"
+
+    - name: "Encryption | Wait for the old API server"
+      block:
+        - name: "Encryption | Old API server answers"
+          ansible.builtin.script:
+            cmd: apiserver_state.py {{ _enc_config }}
+            executable: python3
+          register: _enc_old_state
+          until: _enc_old_state.stdout is defined and (_enc_old_state.stdout | from_json).ready
+          retries: "{{ k8s_etcd_encryption_rollback_retries }}"
+          delay: 5
+          changed_when: false
+      rescue:
+        - name: "Encryption | The old API server is not back"
+          ansible.builtin.fail:
+            msg: >-
+              The old manifest and key file are back, but the API server does not answer yet. Nothing else was
+              touched. Check crictl ps -a and journalctl -u kubelet; the copies are still in
+              {{ k8s_etcd_encryption_dir }}.
+
+    - name: "Encryption | Remove the copies"
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.before"
+        - "{{ k8s_etcd_encryption_dir }}/kube-apiserver.yaml.failed"
+        - "{{ _enc_config }}.before"
+
+    - name: "Encryption | Rolled back"
+      ansible.builtin.fail:
+        msg: >-
+          The API server did not come back healthy with the new settings (last state:
+          {{ _enc_wait.stdout | default('the manifest was not changed') | trim }}). The old manifest is back and the
+          API answers again. kubeadm-config and the Secrets were not touched.

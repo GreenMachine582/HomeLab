@@ -1,0 +1,252 @@
+---
+# roles/kubeadm/tasks/encryption_plan.yml
+# Pre-flight and dry run: works out what differs from the wanted state, shows
+# it, then applies it when asked. Included by encryption.yml.
+
+# ── Pre-flight ───────────────────────────────────────────────────────────────
+- name: "Encryption | Look for etcdctl and the snapshot job"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/local/bin/etcdctl
+    - /etc/systemd/system/homelab-etcd-snapshot.service
+  register: _enc_tools
+
+- name: "Encryption | Require them"
+  ansible.builtin.fail:
+    msg: etcdctl or the snapshot job is missing. Run cluster.yml --tags etcd_backup first.
+  when: _enc_tools.results | rejectattr('stat.exists') | list | length > 0
+
+- name: "Encryption | Secrets in etcd now"
+  ansible.builtin.include_tasks: encryption_check.yml
+  vars:
+    encryption_check_want: "{{ _enc_first }}"
+
+# Staged rotation: a new key is added second, so the API server can read it
+# before anything is written with it, then moved first.
+- name: "Encryption | Refuse to drop a key that is in use"
+  ansible.builtin.fail:
+    msg: >-
+      etcd holds Secrets stored with {{ _enc_unknown | join(', ') }}, which the key list no longer has.
+      They could not be read. Keep that key until every Secret is rewritten with the new one.
+  vars:
+    _enc_unknown: "{{ k8s_secrets_in_etcd.by_key.keys() | difference(_enc_keys | map(attribute='name')) }}"
+  when: _enc_unknown | length > 0
+
+- name: "Encryption | A new key is added second first"
+  ansible.builtin.fail:
+    msg: >-
+      {{ _enc_first }} is first in the list but not on the node yet. Add it second, apply, then move it
+      first and apply again (docs/K8S_CLUSTER.md "Rotating the key").
+  when: _enc_node_names | length > 0 and _enc_first not in _enc_node_names
+
+# ── The API server: live settings against the wanted ones ────────────────────
+- name: "Encryption | Read the live API server manifest"
+  ansible.builtin.slurp:
+    src: "{{ _enc_manifest }}"
+  register: _enc_live_raw
+
+# The live ClusterConfiguration, not our template, so nothing else changes.
+- name: "Encryption | Read the live ClusterConfiguration"
+  ansible.builtin.command: kubectl -n kube-system get configmap kubeadm-config -o json
+  register: _enc_cm_raw
+  changed_when: false
+  check_mode: false
+
+- name: "Encryption | Parse them"
+  ansible.builtin.set_fact:
+    _enc_live: "{{ _enc_live_raw.content | b64decode | from_yaml }}"
+    _enc_cc: "{{ (_enc_cm_raw.stdout | from_json).data.ClusterConfiguration | from_yaml }}"
+
+- name: "Encryption | The address the API server advertises"
+  ansible.builtin.set_fact:
+    _enc_address: "{{ _command | select('match', '^--advertise-address=') | first | regex_replace('^[^=]*=', '') }}"
+    _enc_port: "{{ _command | select('match', '^--secure-port=') | first | regex_replace('^[^=]*=', '') }}"
+    _enc_flag_now: "{{ _command | select('match', '^--encryption-provider-config=') | list }}"
+    _enc_arg: { name: encryption-provider-config, value: "{{ _enc_config }}" }
+    _enc_volume:
+      name: encryption-config
+      hostPath: "{{ k8s_etcd_encryption_dir }}"
+      mountPath: "{{ k8s_etcd_encryption_dir }}"
+      readOnly: true
+      pathType: Directory
+  vars:
+    _command: "{{ _enc_live.spec.containers[0].command }}"
+
+# kubeadm would guess the address on a node with several (LAN and tailnet).
+- name: "Encryption | Check it is the node's LAN address"
+  ansible.builtin.assert:
+    that: _enc_address == node_ip
+    fail_msg: >-
+      The API server advertises {{ _enc_address }}, but node_ip is {{ node_ip }}. Stopping rather than
+      changing it.
+    quiet: true
+
+- name: "Encryption | Refuse to replace someone else's settings"
+  ansible.builtin.assert:
+    that:
+      - _enc_flag_now | difference(['--encryption-provider-config=' ~ _enc_config]) | length == 0
+      - _args | selectattr('name', 'equalto', _enc_arg.name) | rejectattr('value', 'equalto', _enc_config) | list | length == 0
+      - _volumes | selectattr('name', 'equalto', _enc_volume.name) | rejectattr('hostPath', 'equalto', k8s_etcd_encryption_dir) | list | length == 0
+    fail_msg: >-
+      The API server or kubeadm-config already has other encryption settings. Look at
+      {{ _enc_manifest }} and the kubeadm-config ConfigMap before going on.
+    quiet: true
+  vars:
+    _args: "{{ _enc_cc.apiServer.extraArgs | default([]) }}"
+    _volumes: "{{ _enc_cc.apiServer.extraVolumes | default([]) }}"
+
+- name: "Encryption | Wanted ClusterConfiguration"
+  ansible.builtin.set_fact:
+    _enc_new_cc: >-
+      {{ _enc_cc | combine({'apiServer': (_enc_cc.apiServer | default({})) | combine({
+           'extraArgs': _args + ([] if _args | selectattr('name', 'equalto', _enc_arg.name) | list else [_enc_arg]),
+           'extraVolumes': _volumes + ([] if _volumes | selectattr('name', 'equalto', _enc_volume.name) | list else [_enc_volume])
+         })}) }}
+  vars:
+    _args: "{{ _enc_cc.apiServer.extraArgs | default([]) }}"
+    _volumes: "{{ _enc_cc.apiServer.extraVolumes | default([]) }}"
+
+# ── Dry run: render the manifest somewhere kubelet does not look ─────────────
+- name: "Encryption | Temporary directory"
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: homelab-encryption-
+  register: _enc_tmp
+  changed_when: false
+  check_mode: false
+
+- name: "Encryption | Render, compare and apply"
+  block:
+    - name: "Encryption | kubeadm config for the API server phase"
+      ansible.builtin.copy:
+        dest: "{{ _enc_tmp.path }}/kubeadm.yaml"
+        mode: "0600"
+        content: |
+          apiVersion: kubeadm.k8s.io/v1beta4
+          kind: InitConfiguration
+          localAPIEndpoint:
+            advertiseAddress: {{ _enc_address }}
+            bindPort: {{ _enc_port }}
+          nodeRegistration:
+            criSocket: unix:///run/containerd/containerd.sock
+          ---
+          {{ _enc_new_cc | to_nice_yaml(indent=2) }}
+      changed_when: false
+      check_mode: false
+      diff: false
+
+    - name: "Encryption | Output directory"
+      ansible.builtin.file:
+        path: "{{ _enc_tmp.path }}/out"
+        state: directory
+        mode: "0700"
+      changed_when: false
+      check_mode: false
+      diff: false
+
+    - name: "Encryption | Render the manifest with kubeadm, as a dry run"
+      ansible.builtin.command:
+        cmd: kubeadm init phase control-plane apiserver --config {{ _enc_tmp.path }}/kubeadm.yaml --dry-run
+      environment:
+        KUBEADM_INIT_DRYRUN_DIR: "{{ _enc_tmp.path }}/out"
+      changed_when: false
+      check_mode: false
+
+    - name: "Encryption | Read the rendered manifest"
+      ansible.builtin.slurp:
+        src: "{{ _enc_tmp.path }}/out/kube-apiserver.yaml"
+      register: _enc_rendered_raw
+      check_mode: false
+
+    - name: "Encryption | Parse it"
+      ansible.builtin.set_fact:
+        _enc_rendered: "{{ _enc_rendered_raw.content | b64decode | from_yaml }}"
+        _enc_stripped: []
+
+    # Without the flag, mount and volume, old and new must be the same.
+    - name: "Encryption | Take our settings out of both"
+      ansible.builtin.set_fact:
+        _enc_stripped: >-
+          {{ _enc_stripped + [m | combine({'spec': m.spec | combine({
+               'containers': [m.spec.containers[0] | combine({
+                  'command': m.spec.containers[0].command | reject('match', '^--encryption-provider-config=') | list,
+                  'volumeMounts': m.spec.containers[0].volumeMounts | rejectattr('name', 'equalto', 'encryption-config') | list})]
+                  + m.spec.containers[1:],
+               'volumes': m.spec.volumes | rejectattr('name', 'equalto', 'encryption-config') | list})})] }}
+      loop: ["{{ _enc_live }}", "{{ _enc_rendered }}"]
+      loop_control:
+        loop_var: m
+        label: "{{ m.metadata.name }}"
+
+    - name: "Encryption | Diff of the API server manifest"
+      ansible.builtin.command: diff -u {{ _enc_manifest }} {{ _enc_tmp.path }}/out/kube-apiserver.yaml
+      register: _enc_diff
+      changed_when: false
+      failed_when: _enc_diff.rc > 1
+      check_mode: false
+
+    - name: "Encryption | Show it"
+      ansible.builtin.debug:
+        msg: "{{ _enc_diff.stdout_lines if _enc_diff.stdout_lines else ['no change to the API server manifest'] }}"
+
+    - name: "Encryption | Only our settings may change"
+      ansible.builtin.fail:
+        msg: >-
+          kubeadm would change more than the encryption flag, mount and volume (the diff above). Nothing
+          changed. The live manifest and the kubeadm-config ConfigMap differ: sort that out first.
+      when: _enc_stripped[0] != _enc_stripped[1]
+
+    - name: "Encryption | State of the running API server"
+      ansible.builtin.script:
+        cmd: apiserver_state.py {{ _enc_config }}
+        executable: python3
+      register: _enc_state_raw
+      changed_when: false
+      check_mode: false
+
+    - name: "Encryption | Look for the mark of a finished rewrite"
+      ansible.builtin.command: cat {{ k8s_etcd_encryption_dir }}/rewritten-with
+      register: _enc_mark
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: "Encryption | What is left to do"
+      ansible.builtin.set_fact:
+        _enc_need_manifest: "{{ _enc_live != _enc_rendered }}"
+        _enc_need_restart: >-
+          {{ _enc_live != _enc_rendered or _enc_file_differs | bool
+             or not (_state.flag and _state.fresh and _state.ready) }}
+        _enc_need_configmap: "{{ _enc_cc != _enc_new_cc }}"
+        _enc_need_rewrite: "{{ k8s_secrets_in_etcd.pending | length > 0 }}"
+        _enc_need_clean: >-
+          {{ k8s_secrets_in_etcd.pending | length > 0 or _enc_mark.stdout != _enc_first }}
+      vars:
+        _state: "{{ _enc_state_raw.stdout | from_json }}"
+
+    - name: "Encryption | Plan"
+      ansible.builtin.debug:
+        msg:
+          - >-
+            {{ k8s_secrets_in_etcd.total }} Secrets in etcd, {{ k8s_secrets_in_etcd.unencrypted | length }}
+            unencrypted, {{ k8s_secrets_in_etcd.pending | length }} not stored with {{ _enc_first }}
+          - "API server manifest: {{ 'change' if _enc_need_manifest | bool else 'as wanted' }}"
+          - "API server restart: {{ 'yes' if _enc_need_restart | bool else 'no' }}"
+          - "kubeadm-config ConfigMap: {{ 'update' if _enc_need_configmap | bool else 'as wanted' }}"
+          - "rewrite Secrets: {{ 'yes' if _enc_need_rewrite | bool else 'no' }}"
+          - "compact, defragment and snapshot etcd: {{ 'yes' if _enc_need_clean | bool else 'no' }}"
+          - "{{ 'Applying.' if _enc_apply | bool else 'Dry run: nothing changed. -e confirm=true applies.' }}"
+
+    - name: "Encryption | Apply"
+      ansible.builtin.include_tasks: encryption_apply.yml
+      when: _enc_apply | bool
+
+  always:
+    - name: "Encryption | Remove the temporary directory"
+      ansible.builtin.file:
+        path: "{{ _enc_tmp.path }}"
+        state: absent
+      changed_when: false
+      check_mode: false
+      diff: false

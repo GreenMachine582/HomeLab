@@ -8,7 +8,7 @@ Runs from **WSL on the main PC**, in `~/homelab`, like the bootstrap.
 
 **Quick links:** [📦 What you get](#-what-you-get) · [📋 Before the first run](#-before-the-first-run) · [▶️ Run](#️-run) ·
 [✅ Verify](#-verify) · [🐝 Cilium and Flux](#-cilium-and-flux) · [🔌 Envoy and the Pi 4s](#-envoy-and-the-pi-4s) ·
-[🔄 Flux](#-flux-m3) · [💾 etcd backups](#-etcd-backups) · [🗄️ Backup drive](#️-backup-drive-m4) ·
+[🔄 Flux](#-flux-m3) · [🔐 Secret encryption](#-secret-encryption) · [💾 etcd backups](#-etcd-backups) · [🗄️ Backup drive](#️-backup-drive-m4) ·
 [🩺 Troubleshooting](#-troubleshooting)
 
 ---
@@ -264,6 +264,80 @@ Re-encrypting protects new commits only: old ciphertext stays in git history, so
 
 ---
 
+## 🔐 Secret encryption
+
+The API server encrypts Kubernetes Secrets before it writes them to etcd (`secretbox`, the key in
+`secrets.sops.yaml`). A cluster built by `cluster.yml` has it from the first Secret. `etcd_encryption.yml` turns it on
+for a running cluster, applies a changed key list, and finishes a run that stopped halfway.
+
+| It protects                                                          | It doesn't protect                                              |
+|----------------------------------------------------------------------|------------------------------------------------------------------|
+| Secrets in the etcd data folder and in snapshots taken from then on  | Anyone who is root on laptop-01: the key is on that disk         |
+|                                                                      | Anything read through the API with enough rights                 |
+|                                                                      | ConfigMaps and other resources                                   |
+|                                                                      | Snapshots taken before it was on                                 |
+|                                                                      | The PKI archives, which still hold the CA keys                   |
+
+The key is in two places: `secrets.sops.yaml` in git, and `/etc/kubernetes/enc/encryption-config.yaml` on laptop-01
+(root, mode 0600). It isn't in the PKI archives.
+
+> [!IMPORTANT]
+> Without the key, the Secrets in etcd and in every later snapshot can't be read. `secrets.sops.yaml` is encrypted to
+> the recovery age key as well as to yours, so the recovery key gets it back
+> (homelab-cluster `docs/SECRETS.md` › If a private key is lost).
+
+### Turning it on
+
+1. Add a key to `secrets.sops.yaml`, in a PR. In Git Bash, in the branch's Windows worktree:
+   ```bash
+   f=inventories/group_vars/all/secrets.sops.yaml
+   name=vault_k8s_etcd_encryption_key
+   if grep -q "^$name:" "$f"; then echo "$name is already there: not changed"; else
+     printf '"%s"' "$(head -c 32 /dev/urandom | base64 | tr -d '\r\n')" | sops set --value-stdin "$f" "[\"$name\"]" &&
+     [ "$(sops -d --extract "[\"$name\"]" "$f" | base64 -d | wc -c)" -eq 32 ] && echo OK
+   fi
+   ```
+   The last line prints `OK`. The key itself is never shown.
+2. After the merge, `git pull` in `~/homelab`, then:
+   ```bash
+   ansible-playbook playbooks/etcd_encryption.yml                    # dry run: the manifest diff and what it would do
+   ansible-playbook playbooks/etcd_encryption.yml -e confirm=true    # apply
+   ansible-playbook playbooks/etcd_restore_test.yml                  # the restored Secrets are encrypted
+   ```
+3. Run `etcd_fetch.yml`, so the newest copy at home is an encrypted one.
+
+The apply restarts the API server, so expect `kubectl` to fail for a minute or two. It takes a snapshot first, changes
+the manifest through `kubeadm`, saves the setting in the `kubeadm-config` ConfigMap (so `k8s_upgrade.yml` keeps it),
+rewrites every Secret, checks etcd, then compacts, defragments and takes another snapshot. The snapshot job keeps 7,
+so those two push out older ones.
+
+If the new API server never becomes healthy, the old manifest is put back. Once it has been healthy nothing goes
+back: fix the cause and run the same command again. `kube-controller-manager` and `kube-scheduler` can take a few
+minutes to settle after a failed run; `-e encryption_allow_unhealthy=true` skips that check.
+
+`cluster_status.yml` shows whether encryption is on and counts unencrypted Secrets.
+
+### Rotating the key
+
+One change per PR and apply. Give each new key a new name, and never change the secret of an existing one.
+
+1. Add the new secret to `secrets.sops.yaml` (the command above, with a new name such as
+   `vault_k8s_etcd_encryption_key2`), and list it **second** in `group_vars/k8s.yml`:
+   ```yaml
+   k8s_etcd_encryption_keys:
+     - { name: key1, secret: "{{ vault_k8s_etcd_encryption_key }}" }
+     - { name: key2, secret: "{{ vault_k8s_etcd_encryption_key2 }}" }
+   ```
+   Apply with `etcd_encryption.yml -e confirm=true`. The API server can now read both.
+2. Move it **first** and apply again. Every Secret is rewritten with it.
+3. Remove the old entry and apply again. The playbook refuses while etcd still holds a Secret stored with it.
+
+> [!CAUTION]
+> A snapshot needs the key it was taken with. Before restoring one from before a rotation, put the old entry back in
+> the list (second). The old value is in this file's git history.
+
+---
+
 ## 💾 etcd backups
 
 `cluster.yml` (tag `etcd_backup`, role `roles/etcd_backup`) sets up daily snapshots on laptop-01:
@@ -284,7 +358,8 @@ ansible-playbook playbooks/etcd_restore_test.yml             # restore rehearsal
 
 **Restore rehearsal** (`etcd_restore_test.yml`, the M2 exit): it takes a fresh snapshot through the service, restores
 it into `/var/tmp/etcd-restore-test`, and starts a throwaway etcd on `127.0.0.1:12379`. It then checks that
-`kube-system` and the same nodes as the live cluster are in the restored data, and cleans up. The live etcd isn't
+`kube-system` and the same nodes as the live cluster are in the restored data, that every restored Secret is
+encrypted when [encryption](#-secret-encryption) is on, and cleans up. The live etcd isn't
 touched. Run it after Kubernetes or etcd upgrades too.
 
 Each snapshot and PKI archive is also copied to the [backup drive](#️-backup-drive-m4) on rpi-02, which keeps 30.
@@ -337,8 +412,11 @@ lost. On laptop-01, as root:
      --initial-advertise-peer-urls https://<node_ip>:2380
    ```
    (Name and URLs as in `/root/manifests/etcd.yaml`.)
-4. `mv /root/manifests/*.yaml /etc/kubernetes/manifests/`, then wait for `kubectl get nodes` from the PC.
-5. `kubectl -n kube-system rollout restart ds/cilium deploy/coredns`, then `cluster_status.yml -e connectivity_test=true`.
+4. If `/etc/kubernetes/enc/encryption-config.yaml` is missing (rebuilt laptop), put the key back **before** the API
+   server starts, from the PC: `ansible-playbook playbooks/etcd_encryption.yml -e key_file_only=true -e confirm=true`.
+   Without it the API server doesn't start, or can't read the Secrets.
+5. `mv /root/manifests/*.yaml /etc/kubernetes/manifests/`, then wait for `kubectl get nodes` from the PC.
+6. `kubectl -n kube-system rollout restart ds/cilium deploy/coredns`, then `cluster_status.yml -e connectivity_test=true`.
 
 This covers a broken etcd on a working laptop-01. A rebuilt laptop-01 also needs the kubelet config, kubeconfigs and
 static pod manifests regenerated from the restored PKI (`kubeadm init phase …`). That path isn't tested yet; it's

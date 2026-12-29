@@ -1,0 +1,16 @@
+# Rendered by Ansible (roles/kubeadm) - holds the keys, so root only.
+# The first key encrypts, every key decrypts. identity last: it reads Secrets
+# that were stored before encryption was on.
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources:
+      - secrets
+    providers:
+      - secretbox:
+          keys:
+{% for key in _enc_keys %}
+            - name: {{ key.name | to_json }}
+              secret: {{ key.secret | to_json }}
+{% endfor %}
+      - identity: {}

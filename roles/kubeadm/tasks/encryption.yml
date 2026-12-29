@@ -1,0 +1,80 @@
+---
+# roles/kubeadm/tasks/encryption.yml (control plane)
+# Turns on encryption of Secrets in etcd, or applies a changed key list, and
+# rewrites every Secret with the first key. Used by playbooks/etcd_encryption.yml.
+# A dry run unless confirm=true. Every step checks the cluster's actual state,
+# so a run that stopped part-way is finished by running it again.
+#
+# Vars:
+#   confirm         true applies
+#   key_file_only   only write the key file: for a restore, with the API down
+
+- name: "Encryption | Mode"
+  ansible.builtin.set_fact:
+    _enc_apply: "{{ confirm | default(false) | bool and not ansible_check_mode }}"
+    _enc_config: "{{ k8s_etcd_encryption_dir }}/encryption-config.yaml"
+    _enc_manifest: /etc/kubernetes/manifests/kube-apiserver.yaml
+
+- name: "Encryption | Keys"
+  ansible.builtin.include_tasks: encryption_keys.yml
+
+- name: "Encryption | The key that encrypts"
+  ansible.builtin.set_fact:
+    _enc_first: "{{ _enc_keys[0].name }}"
+  no_log: true
+
+# ── What is on the node now ──────────────────────────────────────────────────
+- name: "Encryption | Look for the key file on the node"
+  ansible.builtin.stat:
+    path: "{{ _enc_config }}"
+  register: _enc_config_stat
+
+- name: "Encryption | Read the key file on the node"
+  ansible.builtin.slurp:
+    src: "{{ _enc_config }}"
+  register: _enc_config_raw
+  no_log: true
+  when: _enc_config_stat.stat.exists
+
+- name: "Encryption | Compare its keys with the list"
+  ansible.builtin.set_fact:
+    _enc_node_names: "{{ _node | map(attribute='name') | list }}"
+    _enc_changed_names: >-
+      {%- set out = [] -%}
+      {%- for n in _node -%}
+      {%- for k in _enc_keys -%}
+      {%- if k.name == n.name and k.secret != n.secret -%}{%- set _ = out.append(k.name) -%}{%- endif -%}
+      {%- endfor -%}
+      {%- endfor -%}
+      {{ out }}
+    _enc_file_differs: >-
+      {{ _file != (lookup('ansible.builtin.template', 'encryption-config.yaml.j2') | from_yaml) }}
+  vars:
+    _file: "{{ (_enc_config_raw.content | b64decode | from_yaml) if _enc_config_stat.stat.exists else {} }}"
+    _node: "{{ _file.resources[0].providers[0].secretbox['keys'] if _file else [] }}"
+  no_log: true
+
+- name: "Encryption | A key keeps its secret"
+  ansible.builtin.fail:
+    msg: >-
+      The secret of {{ _enc_changed_names | join(', ') }} differs from the one on the node. Secrets stored with
+      it could not be read. Add a new key under a new name instead (docs/K8S_CLUSTER.md "Rotating the key").
+  when: _enc_changed_names | length > 0
+
+# ── Restore mode: the key file and nothing else ──────────────────────────────
+- name: "Encryption | Write the key file only"
+  when: key_file_only | default(false) | bool
+  block:
+    - name: "Encryption | Write it"
+      ansible.builtin.include_tasks: encryption_keyfile.yml
+      when: _enc_apply | bool
+
+    - name: "Encryption | Key file"
+      ansible.builtin.debug:
+        msg: >-
+          {{ ('Written: ' if _enc_apply | bool else 'Dry run, would write (-e confirm=true): ')
+             ~ _enc_config ~ ' with ' ~ (_enc_keys | map(attribute='name') | join(', ')) }}
+
+- name: "Encryption | Enable, or apply the key list"
+  ansible.builtin.include_tasks: encryption_plan.yml
+  when: not (key_file_only | default(false) | bool)

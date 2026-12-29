@@ -1,0 +1,57 @@
+---
+# playbooks/etcd_encryption.yml
+#
+# Encrypts Kubernetes Secrets in etcd (secretbox), and applies a changed key
+# list. Nothing changes unless you pass confirm=true:
+#
+#   ansible-playbook playbooks/etcd_encryption.yml                  # dry run
+#   ansible-playbook playbooks/etcd_encryption.yml -e confirm=true  # apply
+#
+# The dry run shows the diff of the API server manifest and what would happen.
+# Applying restarts the API server (gone for a minute or two, running pods
+# keep running), rewrites every Secret, checks etcd, then compacts and
+# defragments it and takes a snapshot. Safe to re-run: it does only what is
+# left. The key is vault_k8s_etcd_encryption_key in secrets.sops.yaml.
+#
+#   -e key_file_only=true -e confirm=true   only write the key file (restores)
+#   -e encryption_allow_unhealthy=true      skip the pre-flight health gate
+#
+# See docs/K8S_CLUSTER.md "Secret encryption".
+
+- name: "Probe | Discover the control plane's SSH endpoint"
+  hosts: k8s_control_plane
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: "Probe | Endpoint and identity (bootstrapped nodes only)"
+      ansible.builtin.include_tasks:
+        file: tasks/probe_ssh.yml
+        apply:
+          tags: [always]
+      tags: [always]
+      vars:
+        probe_allow_fresh: false
+
+- name: "Encryption | Secrets at rest in etcd"
+  hosts: k8s_control_plane
+  become: true
+  gather_facts: false
+
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+
+  tasks:
+    # Not for the key file alone: that is for a restore, with the API down.
+    - name: "Encryption | Every node Ready, every pod Running or Completed"
+      ansible.builtin.include_tasks: tasks/k8s_health.yml
+      vars:
+        k8s_health_allow: "{{ encryption_allow_unhealthy | default(false) }}"
+        k8s_health_override: encryption_allow_unhealthy
+      when: not (key_file_only | default(false) | bool)
+
+    - name: "Roles | Secret encryption"
+      ansible.builtin.include_role:
+        name: kubeadm
+        tasks_from: encryption
