@@ -83,7 +83,7 @@
         name: base_hardening
       vars:
         ssh_post_harden_user: "{{ '' if _hardened else 'homelab' }}"
-        ssh_post_harden_key: ~/homelab/.ssh/homelab
+        ssh_post_harden_key: ~/homelab/.ssh/k8s-ansible
       tags: [base, hardening, notify]
 
     # Removes the one-off override that allowed the first root password login

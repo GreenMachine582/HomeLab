@@ -49,8 +49,15 @@ Verbose output will indicate whether the connection is refused (service down) or
 
 **Check 3 — Are you using the right key?**
 ```bash
-ssh -p <ssh_port> -i .ssh/homelab-edge admin@<node-ip-or-hostname>    # your interactive admin key
-ssh -p <ssh_port> -i .ssh/homelab homelab@<node-ip-or-hostname>       # the Ansible key
+ssh -p <ssh_port> -i .ssh/k8s-admin admin@<node-ip-or-hostname>    # your interactive admin key
+ssh -p <ssh_port> -i .ssh/k8s-ansible homelab@<node-ip-or-hostname>   # the Ansible key
+```
+
+**The SSH keys' old names.** Until 31 Dec 2026 they were `homelab-edge` and `homelab`. A controller that still has those needs
+this once, in `~/homelab`. The nodes don't change: they know the keys, not their file names.
+```bash
+for s in "" .pub; do mv -n .ssh/homelab-edge$s .ssh/k8s-admin$s; mv -n .ssh/homelab$s .ssh/k8s-ansible$s; done
+ansible-playbook playbooks/controller.yml -K --tags ssh_config    # so `ssh rpi-03` uses the new name
 ```
 
 **Tip — stop passing `-p`/`-i` every time:** `controller.yml` writes `~/.ssh/config.d/homelab` (included from
@@ -201,7 +208,7 @@ tailscale status
 All nodes should appear with a direct connection. If a node is missing, SSH to it over LAN and check:
 
 ```bash
-ssh -p <ssh_port> -i .ssh/homelab-edge admin@192.168.1.<x>
+ssh -p <ssh_port> -i .ssh/k8s-admin admin@192.168.1.<x>
 systemctl status tailscaled
 journalctl -u tailscaled --no-pager -n 50
 ```

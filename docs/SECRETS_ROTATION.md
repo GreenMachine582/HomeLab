@@ -19,8 +19,8 @@ Every rotation is **new, prove, switch, remove old**. The old credential works u
 |---|---|---|
 | `tailscale_nodes` | The nodes' OAuth client: mints their join keys | `vault_tailscale_oauth_client_id` / `_secret` |
 | `tailscale_admin` | The admin OAuth client, for `tailscale_admin.yml` | `vault_tailscale_admin_oauth_client_id` / `_secret` |
-| `ssh_admin` | Your key, `.ssh/homelab-edge` (passphrase) | `vault_admin_ssh_pubkey` |
-| `ssh_ansible` | Ansible's key, `.ssh/homelab` | `vault_homelab_ssh_pubkey` |
+| `ssh_admin` | Your key, `.ssh/k8s-admin` (passphrase) | `vault_admin_ssh_pubkey` |
+| `ssh_ansible` | Ansible's key, `.ssh/k8s-ansible` | `vault_homelab_ssh_pubkey` |
 | `admin_sudo` | `admin`'s sudo password | `vault_admin_become_password` |
 | `discord` | The Discord webhooks (check only) | `vault_discord_*` |
 
@@ -97,12 +97,20 @@ A node that dies partway, or a broken sshd, still needs someone at the site.
 - [ ] In WSL: `cd ~/homelab && git switch main && git pull`
 - [ ] `ansible-playbook playbooks/cluster_status.yml` reaches every node.
 - [ ] `ansible-playbook playbooks/rotate.yml` passes.
-- [ ] **SSH keys only:** a [break-glass login](./K8S_SITE.md#-one-time-setup) works, and `sudo -v` works as `admin` on
-  each node. Don't start until both do.
+- [ ] **SSH keys only:** a [break-glass login](./K8S_SITE.md#-one-time-setup) works, and `sudo -k; sudo -v` works as `admin`
+  on each node. Don't start until both do.
 
 > [!IMPORTANT]
 > Finish one rotation before starting the next. Each one changes the same encrypted file, so two open PRs conflict.
 > The two Tailscale clients can share a PR.
+
+**Where the passwords are:**
+- **`admin`'s sudo password** is in `secrets.sops.yaml`. This prints it on screen:
+  ```bash
+  sops decrypt --extract '["vault_admin_become_password"]' inventories/group_vars/all/secrets.sops.yaml; echo
+  ```
+- **Your admin key's passphrase** is only in your password manager. To test one: `ssh-keygen -y -f .ssh/k8s-admin >/dev/null && echo OK`.
+  If it's lost, replace the key with the [steps below](#-ssh-keys): they never ask for the old passphrase.
 
 ---
 
@@ -149,7 +157,7 @@ The same steps for both. Do `ssh_admin` first: Ansible keeps its own key meanwhi
    ```
 2. **`ssh_admin` only:** load it, so the login tests don't need the passphrase:
    ```bash
-   eval "$(ssh-agent)"; ssh-add -t 2h .ssh/homelab-edge.new
+   eval "$(ssh-agent)"; ssh-add -t 2h .ssh/k8s-admin.new
    ```
 3. Trust it next to the old key, on every node:
    ```bash

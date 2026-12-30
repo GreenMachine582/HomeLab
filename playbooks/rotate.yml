@@ -132,7 +132,7 @@
       vars: &ssh_admin
         rotate_name: ssh_admin
         rotate_user: admin
-        rotate_key: "{{ ansible_ssh_private_key_file | expanduser | dirname }}/homelab-edge"
+        rotate_key: "{{ ansible_ssh_private_key_file | expanduser | dirname }}/k8s-admin"
         rotate_pubkey: "{{ vault_admin_ssh_pubkey }}"
       tags: [ssh_admin]
 

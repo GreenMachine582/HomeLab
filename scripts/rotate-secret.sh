@@ -48,9 +48,9 @@ resolve() {
     name="$1" key="" var=""
     case "$name" in
         ssh_admin | vault_admin_ssh_pubkey)
-            name=ssh_admin kind=ssh key="$ssh_dir/homelab-edge" var=vault_admin_ssh_pubkey ;;
+            name=ssh_admin kind=ssh key="$ssh_dir/k8s-admin" var=vault_admin_ssh_pubkey ;;
         ssh_ansible | vault_homelab_ssh_pubkey)
-            name=ssh_ansible kind=ssh key="$ssh_dir/homelab" var=vault_homelab_ssh_pubkey ;;
+            name=ssh_ansible kind=ssh key="$ssh_dir/k8s-ansible" var=vault_homelab_ssh_pubkey ;;
         tailscale_nodes | vault_tailscale_oauth_client*)
             name=tailscale_nodes kind=tailscale var=vault_tailscale_oauth_client ;;
         tailscale_admin | vault_tailscale_admin_oauth_client*)

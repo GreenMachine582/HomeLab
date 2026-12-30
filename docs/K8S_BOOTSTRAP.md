@@ -56,8 +56,8 @@ Groups in [`inventories/k8s.yml`](../inventories/k8s.yml): `k8s` → `k8s_contro
    ```
 3. **Secrets used**, in `inventories/group_vars/all/secrets.sops.yaml`:
    To replace the SSH keys or Tailscale clients later, follow [SECRETS_ROTATION.md](./SECRETS_ROTATION.md).
-   - `vault_admin_ssh_pubkey`: contents of `.ssh/homelab-edge.pub` (your interactive admin key)
-   - `vault_homelab_ssh_pubkey`: contents of `.ssh/homelab.pub` (the Ansible key)
+   - `vault_admin_ssh_pubkey`: contents of `.ssh/k8s-admin.pub` (your interactive admin key)
+   - `vault_homelab_ssh_pubkey`: contents of `.ssh/k8s-ansible.pub` (the Ansible key)
    - `vault_admin_become_password`: `admin`'s sudo password. Set only where `admin` has no password yet, such as a
      node bootstrapped as root; a password set at install or by hand is kept.
    - `vault_tailscale_oauth_client_id` / `_secret`: OAuth client with Auth Keys (write) and Devices (read), tag
@@ -119,7 +119,7 @@ It prompts once, hidden, for the install user's password, if any targeted node i
      4. `<LAN IP>:<fallback_ssh_port>`
 
      A fresh node answers on `fallback_ssh_port` (22); a hardened one on `ssh_port`.
-   - **Who:** tries `ssh -i ~/homelab/.ssh/homelab homelab@<endpoint>`. If that works, the node is hardened and Ansible
+   - **Who:** tries `ssh -i ~/homelab/.ssh/k8s-ansible homelab@<endpoint>`. If that works, the node is hardened and Ansible
      connects as `homelab`. Otherwise it records the host key and connects as `bootstrap_user` with the password.
 2. **Hostname**: set to the inventory name, and `/etc/hosts` updated to match.
 3. **`users`**: first checks that `secrets.sops.yaml` holds the keys the controller uses, and stops if not: installing
@@ -162,9 +162,9 @@ It prompts once, hidden, for the install user's password, if any targeted node i
 ## ✅ Verify
 
 ```bash
-ssh -p <ssh_port> -i .ssh/homelab homelab@<laptop-01 IP> hostname    # → laptop-01, no password
+ssh -p <ssh_port> -i .ssh/k8s-ansible homelab@<laptop-01 IP> hostname    # → laptop-01, no password
 ssh -p <ssh_port> -o PubkeyAuthentication=no admin@<laptop-01 IP>    # → Permission denied (publickey)
-ssh -p <ssh_port> -i .ssh/homelab homelab@<laptop-01 IP> ping -c2 <rpi-03 IP>   # nodes reach each other (M1 exit)
+ssh -p <ssh_port> -i .ssh/k8s-ansible homelab@<laptop-01 IP> ping -c2 <rpi-03 IP>   # nodes reach each other (M1 exit)
 ansible-playbook playbooks/bootstrap.yml --limit laptop-01        # re-run: probe says "hardened", no prompt
 ```
 
@@ -239,7 +239,7 @@ ansible-playbook playbooks/controller.yml -K --tags dev_wsl     # SSH logins to 
 - **`Connection reset by peer` / `kex_exchange_identification` after a few failed logins**: OpenSSH 10's
   `PerSourcePenalties` briefly blocks your IP. Wait about a minute and re-run.
 - **`root@…: Permission denied (publickey)`** after hardening is expected: root login is off. Log in as `admin` with
-  `.ssh/homelab-edge`, or as `homelab` with `.ssh/homelab`, on `ssh_port`.
+  `.ssh/k8s-admin`, or as `homelab` with `.ssh/k8s-ansible`, on `ssh_port`.
 - **`Connection refused` on `ssh_port` for a fresh node**: the probe handles this by falling back to
   `fallback_ssh_port`. If it still fails, check `ssh_port`/`fallback_ssh_port` in `overrides.yml`.
 - **`nvme_storage` stops with "partitioned or mounted elsewhere"**: by design, so it can't format a disk that may hold
