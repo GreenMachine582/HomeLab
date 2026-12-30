@@ -19,7 +19,7 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
   (see `CONTRIBUTING.md` "Where to work").
 - **Inventory:** `inventories/k8s.yml` (the default in `ansible.cfg`). Group `k8s` holds `k8s_control_plane`
   (`laptop-01`), `k8s_workers` (`rpi-03`, `rpi-01`, `rpi-02`), `k8s_data` (`rpi-03`, the NVMe database node) and
-  `k8s_backup` (`rpi-02`, the backup drive). Hosts connect as `homelab` with `.ssh/homelab`.
+  `k8s_backup` (`rpi-02`, the backup drive). Hosts connect as `homelab` with `.ssh/k8s-ansible`.
 - **Node IPs** are `ip_*` variables in `inventories/group_vars/all/overrides.yml` (gitignored). `inventories/group_vars/all/main.yml`
   holds `EDIT_BEFORE_USE` placeholders; copy `overrides.yml.example`.
 - **Playbooks:** `bootstrap.yml` takes a fresh node to hardened, key-only and on the tailnet (M1). `cluster.yml`

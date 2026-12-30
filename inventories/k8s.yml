@@ -15,7 +15,7 @@ all:
       # (controller.yml, tailscale_admin.yml) inherits all-group vars.
       vars:
         ansible_user: homelab
-        ansible_ssh_private_key_file: ~/homelab/.ssh/homelab
+        ansible_ssh_private_key_file: ~/homelab/.ssh/k8s-ansible
         ansible_python_interpreter: /usr/bin/python3
         ansible_port: "{{ ssh_port }}"
         # The probe (playbooks/tasks/probe_ssh.yml) may swap in a Tailscale name.

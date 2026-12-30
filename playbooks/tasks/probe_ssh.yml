@@ -13,7 +13,7 @@
 #            5. bootstrap_address       : ssh_port, then fallback_ssh_port
 #               (only when set: a fresh node still on its DHCP address before
 #               node_network moves it to the static node_ip)
-#   who:   hardened if the homelab key works there -> connect as homelab;
+#   who:   hardened if Ansible's key works there -> connect as homelab;
 #          fresh if sshd refuses it ("Permission denied") -> bootstrap_user
 #          with a password, asked for once; any other ssh failure stops the
 #          node with the error.
@@ -27,6 +27,27 @@
 
 - name: "Probe | Secrets are decrypted"
   ansible.builtin.import_tasks: check_secrets.yml
+
+# Without the file, ssh gets "Permission denied", which reads as a fresh node.
+- name: "Probe | Ansible's key on the controller"
+  ansible.builtin.stat:
+    path: "{{ ansible_ssh_private_key_file | expanduser }}"
+    get_checksum: false
+  register: _probe_key_file
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: "Probe | Ansible's key is there"
+  ansible.builtin.assert:
+    that: _probe_key_file.stat.exists
+    fail_msg: >-
+      No {{ ansible_ssh_private_key_file }}. If .ssh still has the names from
+      before 31 Dec 2026 (homelab, homelab-edge), rename them:
+      docs/TROUBLESHOOTING.md "The SSH keys' old names". On a new controller,
+      copy the keys there first.
+    quiet: true
+  run_once: true
 
 - name: "Probe | Tailscale status on the controller"
   ansible.builtin.command: tailscale status --json
@@ -142,7 +163,7 @@
 # doesn't cover a login that stalls after connecting, and sshd only gives up
 # after two minutes, so timeout ends it (exit 124). ControlPath=none: test a
 # new connection, not a shared one.
-- name: "Probe | Try the homelab key on the discovered endpoint"
+- name: "Probe | Try Ansible's key on the discovered endpoint"
   ansible.builtin.command:
     argv:
       - timeout

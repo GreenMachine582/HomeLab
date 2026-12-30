@@ -122,7 +122,7 @@
   ansible.builtin.debug:
     msg: >-
       Every node accepts the old and the new key. Next:
-      scripts/rotate-secret.sh write {{ rotate_name }} <worktree>, merge the PR,
+      scripts/rotate-secret.sh write {{ rotate_name }}, merge the PR,
       `git pull`, then --tags {{ rotate_name }} -e step=finish.
   run_once: true
   when: step | default('check') == 'stage'

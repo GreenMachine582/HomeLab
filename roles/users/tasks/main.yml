@@ -42,7 +42,7 @@
       (docs/SECRETS_ROTATION.md).
     quiet: true
   vars:
-    _users_admin_path: "{{ ansible_ssh_private_key_file | expanduser | dirname }}/homelab-edge.pub"
+    _users_admin_path: "{{ ansible_ssh_private_key_file | expanduser | dirname }}/k8s-admin.pub"
     _users_admin_pub: "{{ lookup('ansible.builtin.file', _users_admin_path) }}"
 
 - name: "Users | Ensure required groups exist"
