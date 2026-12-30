@@ -1,0 +1,31 @@
+---
+# roles/base_hardening/tasks/login_alerts.yml
+#
+# The daemon that posts SSH logins to Discord. Its own file because
+# playbooks/tasks/rotate_ssh.yml also runs it, to change which Ansible key it
+# keeps quiet (notify_quiet_ansible_pubkey) without the rest of the role.
+
+- name: "Notify | SSH login alert script"
+  ansible.builtin.template:
+    src: notify/on-ssh-success.sh.j2
+    dest: "{{ notify_script_dir }}/on-ssh-success.sh"
+    owner: root
+    group: root
+    mode: "0700"
+  register: _login_alert_script
+
+- name: "Notify | SSH login alert unit"
+  ansible.builtin.template:
+    src: notify/on-ssh-success.service.j2
+    dest: /etc/systemd/system/on-ssh-success.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: _login_alert_unit
+
+- name: "Notify | Enable and start the SSH login alerts"
+  ansible.builtin.systemd:
+    name: on-ssh-success.service
+    enabled: true
+    state: "{{ 'restarted' if (_login_alert_script.changed or _login_alert_unit.changed) else 'started' }}"
+    daemon_reload: true

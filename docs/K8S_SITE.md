@@ -154,6 +154,8 @@ Back up `.ssh/homelab-user-ca` and its passphrase offline, next to the age recov
 2. Run `scripts/sign-breakglass.sh +5m`, paste `/tmp/bg.pub`, and save the output as `/tmp/bg-cert.pub`.
 3. `ssh -i /tmp/bg -p <ssh_port> admin@<node>`.
 
+To replace it later, follow [SECRETS_ROTATION.md](./SECRETS_ROTATION.md#-break-glass-key).
+
 </details>
 
 <details>

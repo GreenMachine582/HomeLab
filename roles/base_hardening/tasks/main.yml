@@ -363,8 +363,6 @@
   loop:
     - on-boot
     - on-shutdown
-    - on-ssh-success
-  register: _notify_scripts
   tags: [notify, hardening]
 
 - name: "Notify | Deploy systemd service units"
@@ -377,7 +375,6 @@
   loop:
     - on-boot
     - on-shutdown
-    - on-ssh-success
   notify: Reload systemd
   tags: [notify, hardening]
 
@@ -391,13 +388,6 @@
     - on-shutdown.service
   tags: [notify, hardening]
 
-- name: "Notify | Enable and start SSH login notification daemon"
-  ansible.builtin.systemd:
-    name: on-ssh-success.service
-    enabled: true
-    state: >-
-      {{ 'restarted'
-         if (_notify_scripts.results | selectattr('item', 'equalto', 'on-ssh-success') | map(attribute='changed') | first)
-         else 'started' }}
-    daemon_reload: true
+- name: "Notify | SSH login alerts"
+  ansible.builtin.import_tasks: login_alerts.yml
   tags: [notify, hardening]

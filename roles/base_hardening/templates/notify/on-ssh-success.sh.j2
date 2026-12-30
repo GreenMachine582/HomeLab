@@ -8,14 +8,15 @@ HOST="{{ notify_host | default(inventory_hostname) }}"
 
 # Ansible from the controller is not posted: each playbook run posts one
 # summary instead (callback_plugins/run_notify.py). Skipped only when all
-# three match: the user, the Ansible key (by fingerprint), and the source
+# three match: the user, an Ansible key (by fingerprint; one per line, two
+# while the key is being rotated), and the source
 # machine as Tailscale names it. Anything else, or a failed lookup, alerts.
 QUIET_USER="{{ notify_quiet_ansible_user | default('homelab') }}"
 QUIET_KEY="{{ notify_quiet_ansible_pubkey | default('') }}"
 QUIET_FROM="{{ notify_quiet_ansible_from | default('') }}"
-QUIET_FP=""
+QUIET_FPS=""
 if [ -n "$QUIET_KEY" ] && [ -n "$QUIET_FROM" ]; then
-    QUIET_FP="$(printf '%s\n' "$QUIET_KEY" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')" || QUIET_FP=""
+    QUIET_FPS="$(printf '%s\n' "$QUIET_KEY" | ssh-keygen -lf - 2>/dev/null | awk '{print $2}')" || QUIET_FPS=""
 fi
 
 # The tailnet machine name for a 100.x address, or nothing.
@@ -59,7 +60,7 @@ journalctl -fu ssh -n 0 --output=cat | while read -r line; do
         FP=$(echo "$line"   | grep -oP 'SHA256:\S+' | head -1 || true)
         TIME=$(date "+%Y-%m-%d %H:%M:%S")
         MACHINE=$(machine_of "$IP")
-        if [ -n "$QUIET_FP" ] && [ "$USER" = "$QUIET_USER" ] && [ "$FP" = "$QUIET_FP" ] \
+        if [ -n "$FP" ] && [ "$USER" = "$QUIET_USER" ] && grep -qxF -- "$FP" <<<"$QUIET_FPS" \
             && [ -n "$MACHINE" ] && [ "$MACHINE" = "$QUIET_FROM" ]; then
             logger -t on-ssh-success "ansible login for $USER from $MACHINE ($IP), not posted" || true
             continue
