@@ -1,7 +1,7 @@
 # 🔄 Rotating secrets
 
-How to replace the SSH keys and Tailscale clients in `secrets.sops.yaml` without losing access to the nodes, and a
-register of every secret HomeLab holds. The cluster's own secrets are in homelab-cluster's
+How to replace the SSH keys, Tailscale clients and other values in `secrets.sops.yaml` without losing access to the
+nodes, and a register of every secret HomeLab holds. The cluster's own secrets are in homelab-cluster's
 [SECRETS.md](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/SECRETS.md).
 
 **Quick links:** [🗺️ How it works](#️-how-it-works) · [✅ Before you start](#-before-you-start) ·
@@ -21,16 +21,32 @@ Every rotation is **new, prove, switch, remove old**. The old credential works u
 | `tailscale_admin` | The admin OAuth client, for `tailscale_admin.yml` | `vault_tailscale_admin_oauth_client_id` / `_secret` |
 | `ssh_admin` | Your key, `.ssh/homelab-edge` (passphrase) | `vault_admin_ssh_pubkey` |
 | `ssh_ansible` | Ansible's key, `.ssh/homelab` | `vault_homelab_ssh_pubkey` |
+| `admin_sudo` | `admin`'s sudo password | `vault_admin_become_password` |
+| `discord` | The Discord webhooks (check only) | `vault_discord_*` |
 
 ```bash
-ansible-playbook playbooks/rotate.yml                                   # check all four, changes nothing
+ansible-playbook playbooks/rotate.yml                                   # check everything, changes nothing
 ansible-playbook playbooks/rotate.yml --tags ssh_admin                  # check one
 ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=stage    # trust the new key next to the old
 ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=finish   # prove it, switch, remove the old
 ```
 
-`scripts/rotate-secret.sh` does what needs you at the keyboard: it makes a new SSH key, and it tests a new credential
-and writes it into the branch's encrypted file.
+### 📬 From a new value to a PR
+
+`scripts/rotate-secret.sh write NAME...` does the rest, in WSL:
+
+1. Asks for the new value, hidden, and tests it. Nothing exists yet if a test fails.
+2. Starts a `chore/rotate-...` branch in your Windows clone, writes the encrypted value and dates it in the
+   [register](#️-rotation-register).
+3. Checks that no other value changed, commits, pushes, and opens a draft PR.
+4. Waits for CI, marks the PR ready and prints what to run after the merge. **You merge it.**
+
+If it stops partway, fix the cause and run the same command again. It uses the Windows `git`, `gh` and `rk`, because commits are
+signed there, and only gives them names and encrypted values. It looks for the clone in `%USERPROFILE%\dev\HomeLab\HomeLab`; set
+`HOMELAB_WINDOWS_REPO` to its `/mnt/c/...` path if yours is elsewhere.
+
+**Over SSH**, where WSL may not be able to run Windows programs, add `--to <worktree>`: it only writes the file and the
+date to a worktree you made with `rk wt start`. Commit from Windows and open the PR yourself.
 
 > [!NOTE]
 > The two `*_ssh_pubkey` values are **public** keys, so exposing them is harmless. Rotate an SSH key when its private
@@ -62,8 +78,6 @@ A node that dies partway, or a broken sshd, still needs someone at the site.
 - [ ] `ansible-playbook playbooks/rotate.yml` passes.
 - [ ] **SSH keys only:** a [break-glass login](./K8S_SITE.md#-one-time-setup) works, and `sudo -v` works as `admin` on
   each node. Don't start until both do.
-- [ ] A branch in a Windows worktree: `rk wt start chore/rotate-<tag>`. Below, `$WT` is its path in WSL
-  (`/mnt/c/Users/<you>/dev/wt/...`).
 
 > [!IMPORTANT]
 > Finish one rotation before starting the next. Each one changes the same encrypted file, so two open PRs conflict.
@@ -83,11 +97,11 @@ Nodes already on the tailnet aren't affected: the clients only mint join keys an
    | `tailscale_nodes` | **Auth Keys: Write**, **Devices → Core: Read** | `tag:homelab` |
    | `tailscale_admin` | **Policy File: Write**, **Devices → Core: Write** | `tag:homelab` |
 
-2. Test it and write it to the branch. It asks for the ID and the secret, and writes nothing if a test fails:
+2. Test it and open the PR. It asks for the ID and the secret, and writes nothing if a test fails:
    ```bash
-   scripts/rotate-secret.sh write tailscale_nodes $WT     # or tailscale_admin
+   scripts/rotate-secret.sh write tailscale_nodes     # or tailscale_admin, or both
    ```
-3. Commit from Windows, open the PR and merge it. Fill in the [register](#️-rotation-register) in the same PR.
+3. Merge the PR.
 4. In WSL, once per client:
    ```bash
    git pull
@@ -119,10 +133,9 @@ The same steps for both. Do `ssh_admin` first: Ansible keeps its own key meanwhi
    ```bash
    ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=stage
    ```
-4. Write the public key to the branch, then commit from Windows, open the PR and merge it. Fill in the
-   [register](#️-rotation-register) in the same PR.
+4. Open the PR with the public key, and merge it:
    ```bash
-   scripts/rotate-secret.sh write ssh_admin $WT
+   scripts/rotate-secret.sh write ssh_admin
    ```
 5. Switch, and remove the old key:
    ```bash
@@ -146,41 +159,31 @@ The file names stay the same, so the inventory and `ssh rpi-03` need no change.
 
 ## 🧾 Other values
 
-For the values `rotate.yml` doesn't cover: `admin`'s sudo password and the Discord webhooks.
+`admin`'s sudo password and the Discord webhooks. For a webhook, create the new one in Discord first.
 
-1. Do the **First** column of the table below.
-2. In WSL, write the new value to the branch. List the names to change on the `for` line. Each value is asked for twice,
-   hidden, and is never shown or saved unencrypted:
+1. In WSL, name what changes. Several can go in one PR:
    ```bash
-   cd "$WT" && (
-     f=inventories/group_vars/all/secrets.sops.yaml
-     for name in vault_admin_become_password vault_discord_alerts_webhook; do
-       IFS= read -rsp "New $name: " a; echo
-       IFS= read -rsp "Again: " b; echo
-       [ -n "$a" ] && [ "$a" = "$b" ] || { echo "STOPPED at $name: empty or different"; exit 1; }
-       printf '%s' "$a" | python3 -c 'import json, sys; print(json.dumps(sys.stdin.read()))' |
-         sops set --value-stdin "$f" "[\"$name\"]" || { echo "STOPPED at $name"; exit 1; }
-       echo "OK: $name"
-     done
-   )
+   cd ~/homelab && git pull
+   scripts/rotate-secret.sh write admin_sudo discord_alerts
    ```
-3. Commit from Windows, open the PR and merge it. Fill in the [register](#️-rotation-register) in the same PR.
-4. In WSL: `cd ~/homelab && git pull`, then run the **After merging** column.
+   It asks for each value, hidden, and tests it. Then it opens the PR ([what it does](#-from-a-new-value-to-a-pr)).
+2. Merge the PR.
+3. Run the commands it printed. They're in the PR too:
 
-| Value | First | After merging |
+| Name | Value | After merging |
 |---|---|---|
-| `vault_admin_become_password` | Log in as `admin` on **each node** and run `passwd`, then test with `sudo -k; sudo -v` | Nothing. The role sets it only where `admin` has no password, such as a new node |
-| `vault_discord_alerts_webhook` | Create the webhook in Discord | Nothing while all seven below are set: it's their fallback. If one is missing, run that one's playbook |
-| `vault_discord_webhook_node_boot` | Create the webhook | `bootstrap.yml --tags notify` |
-| `vault_discord_webhook_ssh_logins` | Create the webhook | `bootstrap.yml --tags notify`, then `controller.yml -K --tags dev_wsl` |
-| `vault_discord_webhook_etcd_backup` | Create the webhook | `cluster.yml --tags etcd_backup` |
-| `vault_discord_webhook_site_power` | Create the webhook | `bootstrap.yml --tags laptop` |
-| `vault_discord_webhook_wol` | Create the webhook | `bootstrap.yml --tags wol` |
-| `vault_discord_webhook_ansible` | Create the webhook | `controller.yml -K --tags client` |
-| `vault_discord_webhook_bootstrap` | Create the webhook | Nothing: `bootstrap.yml` reads it on each run |
+| `admin_sudo` | `vault_admin_become_password` | `rotate.yml --tags admin_sudo -e step=finish` sets it on every node, one at a time, and tests it |
+| `discord_alerts` | `vault_discord_alerts_webhook` | Nothing while the seven below are set: it's their fallback. If one is missing, run that one's playbook |
+| `discord_node_boot` | `vault_discord_webhook_node_boot` | `bootstrap.yml --tags notify` |
+| `discord_ssh_logins` | `vault_discord_webhook_ssh_logins` | `bootstrap.yml --tags notify`, then `controller.yml -K --tags dev_wsl` |
+| `discord_etcd_backup` | `vault_discord_webhook_etcd_backup` | `cluster.yml --tags etcd_backup` |
+| `discord_site_power` | `vault_discord_webhook_site_power` | `bootstrap.yml --tags laptop` |
+| `discord_wol` | `vault_discord_webhook_wol` | `bootstrap.yml --tags wol` |
+| `discord_ansible` | `vault_discord_webhook_ansible` | `controller.yml -K --tags client` |
+| `discord_bootstrap` | `vault_discord_webhook_bootstrap` | Nothing: `bootstrap.yml` reads it on each run |
 
-Delete an old webhook in Discord only after its new one has posted.
-[Changing a Discord webhook](./K8S_BOOTSTRAP.md#-changing-a-discord-webhook) has a check that every webhook answers.
+4. Check: `ansible-playbook playbooks/rotate.yml --tags admin_sudo,discord`. It changes nothing and posts nothing.
+5. Delete an old webhook in Discord only after its new one has posted.
 
 ---
 
@@ -212,7 +215,7 @@ Old ciphertext stays in git history, so after an age key leaks, replace every va
 
 ## 🗓️ Rotation register
 
-Fill in **Last rotated** in the PR that changes the value. `TBD`: not rotated since this register began (30 Dec 2026).
+`scripts/rotate-secret.sh` fills in **Last rotated** in the PR that changes the value. `TBD`: not rotated since this register began (30 Dec 2026).
 
 | Secret | Where it's used | Last rotated | How |
 |---|---|---|---|
@@ -220,9 +223,15 @@ Fill in **Last rotated** in the PR that changes the value. `TBD`: not rotated si
 | `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | TBD | [Tailscale clients](#-tailscale-clients) |
 | `vault_admin_ssh_pubkey` | `admin` on the nodes | TBD | [SSH keys](#-ssh-keys) |
 | `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | TBD | [SSH keys](#-ssh-keys) |
-| `vault_admin_become_password` | `admin`'s sudo password on a new node | 30 Dec 2026 | [Other values](#-other-values) |
+| `vault_admin_become_password` | `admin`'s sudo password on the nodes | 30 Dec 2026 | [Other values](#-other-values) |
 | `vault_discord_alerts_webhook` | Fallback for a missing `vault_discord_webhook_*` | 30 Dec 2026 | [Other values](#-other-values) |
-| `vault_discord_webhook_*` (seven) | Alerts, one per sender | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_node_boot` | Alerts | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_ssh_logins` | Alerts | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_etcd_backup` | Alerts | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_site_power` | Alerts | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_wol` | Alerts | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_ansible` | Alerts | TBD | [Other values](#-other-values) |
+| `vault_discord_webhook_bootstrap` | Alerts | TBD | [Other values](#-other-values) |
 | `vault_k8s_etcd_encryption_key` | Encrypts Kubernetes Secrets in etcd | 30 Dec 2026 (created) | [K8S_CLUSTER.md › Rotating the key](./K8S_CLUSTER.md#rotating-the-key). Never replace the value in place |
 | Age keys (yours, Flux's, recovery) | Everything encrypted with SOPS | 26 Dec 2026 | [K8S_CLUSTER.md › Age keys](./K8S_CLUSTER.md#️-age-keys) |
 | Break-glass CA, `.ssh/homelab-user-ca` | One-hour SSH certificates | TBD | Move the old key pair away, then the [Break-glass CA](./K8S_SITE.md#-one-time-setup) steps again |
