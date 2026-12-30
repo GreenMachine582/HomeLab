@@ -248,23 +248,44 @@ find_exe() {
     for candidate in "$(command -v "$1" || true)" "${@:2}"; do
         [[ -n $candidate && -x $candidate ]] && { printf '%s' "$candidate"; return; }
     done
-    die "Can't find $1 from WSL. Use --to WORKTREE and commit from Windows (docs/SECRETS_ROTATION.md)."
+    no_windows "Can't find $1 from WSL."
+}
+# no_windows REASON: stops, and says how to do the same without Windows programs.
+no_windows() {
+    cat >&2 <<EOF_HELP
+$1
+Nothing was asked or changed. Carry on without them:
+
+  1. On Windows, in the HomeLab clone:
+       rk wt start $(branch_name)
+  2. Here, with the path it printed, as WSL sees it (/mnt/c/...):
+       scripts/rotate-secret.sh write ${names[*]} --to WORKTREE
+  3. Commit it from Windows and open the PR.
+
+docs/SECRETS_ROTATION.md, "If WSL can't run Windows programs", has the full steps.
+EOF_HELP
+    exit 1
+}
+# The branch for these names, today.
+branch_name() {
+    [[ ${#names[@]} -le 2 ]] || { echo "chore/rotate-secrets-$(date +%Y%m%d)"; return; }
+    echo "chore/rotate-$(IFS=-; echo "${names[*]}" | tr '_' '-')-$(date +%Y%m%d)"
 }
 wgit() { (cd "$1" && "$git_exe" "${@:2}" </dev/null); }
 wgh() { (cd "$worktree" && "$gh_exe" "$@"); }
 
 check_windows() {
     local cmd_exe tool profile
-    cmd_exe="$(find_exe cmd.exe /mnt/c/Windows/System32/cmd.exe)"
+    cmd_exe="$(find_exe cmd.exe /mnt/c/Windows/System32/cmd.exe)" || exit 1
     # From /mnt/c: cmd.exe can't start in a WSL folder.
-    profile="$(cd /mnt/c && "$cmd_exe" /c 'echo %USERPROFILE%' </dev/null 2>/dev/null | tr -d '\r')" ||
-        die "WSL can't run Windows programs here (an SSH session?). Use --to WORKTREE and commit from Windows."
+    profile="$(cd /mnt/c && "$cmd_exe" /c 'echo %USERPROFILE%' </dev/null 2>"$workdir/cmd" | tr -d '\r')" ||
+        no_windows "WSL can't run Windows programs: $(tail -n 1 "$workdir/cmd")"
     profile="$(wslpath -u "$profile")"
-    git_exe="$(find_exe git.exe "/mnt/c/Program Files/Git/cmd/git.exe")"
-    gh_exe="$(find_exe gh.exe "/mnt/c/Program Files/GitHub CLI/gh.exe")"
-    rk_exe="$(find_exe rk.exe "$profile/.local/bin/rk.exe")"
+    git_exe="$(find_exe git.exe "/mnt/c/Program Files/Git/cmd/git.exe")" || exit 1
+    gh_exe="$(find_exe gh.exe "/mnt/c/Program Files/GitHub CLI/gh.exe")" || exit 1
+    rk_exe="$(find_exe rk.exe "$profile/.local/bin/rk.exe")" || exit 1
     for tool in "$git_exe" "$gh_exe" "$rk_exe"; do
-        "$tool" --version </dev/null >/dev/null 2>&1 || die "$tool doesn't run from WSL. Use --to WORKTREE and commit from Windows."
+        "$tool" --version </dev/null >/dev/null 2>&1 || no_windows "$tool doesn't run from WSL."
     done
     windows_repo="${HOMELAB_WINDOWS_REPO:-$profile/dev/HomeLab/HomeLab}"
     [[ -f $windows_repo/$secrets ]] ||
@@ -282,8 +303,7 @@ worktree_of() {
 
 start_branch() {
     local base_name candidate n=1 finished dirty
-    base_name="chore/rotate-$(IFS=-; echo "${names[*]}" | tr '_' '-')-$(date +%Y%m%d)"
-    [[ ${#names[@]} -le 2 ]] || base_name="chore/rotate-secrets-$(date +%Y%m%d)"
+    base_name="$(branch_name)"
     wgit "$windows_repo" fetch --quiet origin
     # A branch whose PR is merged or closed is finished: take the next name.
     candidate="$base_name"
@@ -419,7 +439,7 @@ write_secrets() {
         echo "Once it's merged:"
     fi
     after_merge | awk '!seen[$0]++' | sed 's/^/  /'
-    [[ -z $branch ]] || printf '\nThen, on Windows, in the HomeLab clone:\n  rk wt done %s\n' "$branch"
+    printf '\nThen, on Windows, in the HomeLab clone:\n  rk wt done %s\n' "${branch:-BRANCH}"
 }
 
 action="${1:-}"
