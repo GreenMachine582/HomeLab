@@ -1,0 +1,51 @@
+# playbooks/tasks/rotate_admin_sudo.yml
+#
+# Does admin's sudo password in secrets.sops.yaml work on this node? With
+# rotate_set=true it is set first where it doesn't, and tested again. Ansible
+# logs in as homelab, with its own key and passwordless sudo, so a wrong
+# password here can't lock it out.
+#
+# The test is sudo's own: -k ignores a cached login, -v only authenticates.
+# runuser, because becoming admin directly would need admin to read Ansible's
+# temporary files.
+
+- name: "Rotate | admin_sudo: try the password"
+  ansible.builtin.command:
+    argv: &sudo_test [runuser, -u, admin, --, sudo, -k, -S, -p, "", -v]
+    stdin: "{{ vault_admin_become_password }}"
+  register: _rotate_sudo
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: "Rotate | admin_sudo: set it"
+  ansible.builtin.user:
+    name: admin
+    password: "{{ vault_admin_become_password | password_hash('sha512') }}"
+    update_password: always
+  no_log: true
+  when:
+    - rotate_set | default(false) | bool
+    - _rotate_sudo.rc != 0
+
+- name: "Rotate | admin_sudo: try it again"
+  ansible.builtin.command:
+    argv: *sudo_test
+    stdin: "{{ vault_admin_become_password }}"
+  register: _rotate_sudo_again
+  failed_when: false
+  changed_when: false
+  no_log: true
+  when:
+    - rotate_set | default(false) | bool
+    - _rotate_sudo.rc != 0
+
+- name: "Rotate | admin_sudo: it works"
+  ansible.builtin.assert:
+    that: _rotate_sudo.rc == 0 or _rotate_sudo_again.rc | default(1) == 0
+    fail_msg: >-
+      admin's sudo password on {{ inventory_hostname }} isn't the one in secrets.sops.yaml.
+      {{ 'Setting it did not help: log in as admin and look at sudo -v.' if rotate_set | default(false) | bool else
+         'Set it on every node with: rotate.yml --tags admin_sudo -e step=finish' }}
+    quiet: true

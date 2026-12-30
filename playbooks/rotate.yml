@@ -4,13 +4,14 @@
 # Checks and rotates the credentials in secrets.sops.yaml that other things
 # trust. The tag picks the credential, step picks the action:
 #
-#   ansible-playbook playbooks/rotate.yml                                  # check all four, changes nothing
+#   ansible-playbook playbooks/rotate.yml                                  # check everything, changes nothing
 #   ansible-playbook playbooks/rotate.yml --tags ssh_admin                 # check one
 #   ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=stage   # trust the new key next to the old
 #   ansible-playbook playbooks/rotate.yml --tags ssh_admin -e step=finish  # prove it, switch, remove the old
 #
-# Tags: tailscale_nodes, tailscale_admin, ssh_admin, ssh_ansible.
-# stage and finish take exactly one. stage is for the SSH keys only.
+# Tags: tailscale_nodes, tailscale_admin, ssh_admin, ssh_ansible, admin_sudo,
+# discord. stage and finish take exactly one. stage is for the SSH keys only,
+# and discord is only ever checked.
 #
 # New credentials come from scripts/rotate-secret.sh. The whole flow, with the
 # PR in the middle, is docs/SECRETS_ROTATION.md.
@@ -61,6 +62,38 @@
         rotate_reads: [acl, devices]
       tags: [tailscale_admin]
 
+# ── Discord webhooks ──────────────────────────────────────────────────────────
+- name: "Rotate | Discord webhooks"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: "Rotate | Check the request"
+      ansible.builtin.import_tasks: tasks/rotate_guard.yml
+      tags: [discord]
+
+    - name: "Rotate | Secrets are decrypted"
+      ansible.builtin.import_tasks: tasks/check_secrets.yml
+      tags: [discord]
+
+    - name: "Rotate | Every webhook"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_discord.yml
+        apply:
+          tags: [discord]
+      vars:
+        rotate_webhooks:
+          alerts: "{{ vault_discord_alerts_webhook }}"
+          node_boot: "{{ vault_discord_webhook_node_boot | default('') }}"
+          ssh_logins: "{{ vault_discord_webhook_ssh_logins | default('') }}"
+          etcd_backup: "{{ vault_discord_webhook_etcd_backup | default('') }}"
+          site_power: "{{ vault_discord_webhook_site_power | default('') }}"
+          wol: "{{ vault_discord_webhook_wol | default('') }}"
+          ansible: "{{ vault_discord_webhook_ansible | default('') }}"
+          bootstrap: "{{ vault_discord_webhook_bootstrap | default('') }}"
+      tags: [discord]
+
 # ── SSH keys: every node at once, up to where the old key is still trusted ────
 # any_errors_fatal: no key is removed anywhere unless every node passed.
 - name: "Rotate | Discover each node's SSH endpoint"
@@ -73,16 +106,16 @@
   tasks:
     - name: "Rotate | Check the request"
       ansible.builtin.import_tasks: tasks/rotate_guard.yml
-      tags: [ssh_admin, ssh_ansible]
+      tags: [ssh_admin, ssh_ansible, admin_sudo]
 
     - name: "Probe | Endpoint and identity (bootstrapped nodes only)"
       ansible.builtin.include_tasks:
         file: tasks/probe_ssh.yml
         apply:
-          tags: [ssh_admin, ssh_ansible]
+          tags: [ssh_admin, ssh_ansible, admin_sudo]
       vars:
         probe_allow_fresh: false
-      tags: [ssh_admin, ssh_ansible]
+      tags: [ssh_admin, ssh_ansible, admin_sudo]
 
 - name: "Rotate | SSH keys: check, stage, prove"
   hosts: k8s
@@ -143,3 +176,37 @@
       vars: *ssh_ansible
       when: step | default('check') == 'finish'
       tags: [ssh_ansible]
+
+# ── admin's sudo password ─────────────────────────────────────────────────────
+# Not any_errors_fatal: the check reports every node that differs.
+- name: "Rotate | admin's sudo password: check"
+  hosts: k8s
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: "Rotate | admin_sudo"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_admin_sudo.yml
+        apply:
+          tags: [admin_sudo]
+      when: step | default('check') == 'check'
+      tags: [admin_sudo]
+
+- name: "Rotate | admin's sudo password: set, node by node"
+  hosts: "{{ (groups['k8s_workers'] | difference(groups['k8s_data']) | sort) + groups['k8s_data'] + groups['k8s_control_plane'] }}"
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+
+  tasks:
+    - name: "Rotate | admin_sudo"
+      ansible.builtin.include_tasks:
+        file: tasks/rotate_admin_sudo.yml
+        apply:
+          tags: [admin_sudo]
+      vars:
+        rotate_set: true
+      when: step | default('check') == 'finish'
+      tags: [admin_sudo]

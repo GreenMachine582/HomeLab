@@ -1,0 +1,45 @@
+# playbooks/tasks/rotate_discord.yml
+#
+# Checks that every Discord webhook in secrets.sops.yaml answers. Reading a
+# webhook posts nothing. Vars: rotate_webhooks (name -> URL, empty if unset).
+# The URLs are secrets, so only names and statuses leave the no_log tasks: a
+# failed loop item would print the whole result, URL included.
+
+- name: "Rotate | discord: read each webhook"
+  ansible.builtin.uri:
+    url: "{{ rotate_webhooks[item] }}"
+  loop: "{{ rotate_webhooks | dict2items | selectattr('value') | map(attribute='key') | list }}"
+  register: _rotate_hooks
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+- name: "Rotate | discord: keep the names and statuses"
+  ansible.builtin.set_fact:
+    _rotate_hook_status: >-
+      {{ dict(_rotate_hooks.results | map(attribute='item')
+              | zip(_rotate_hooks.results | map(attribute='status', default=0))) }}
+    _rotate_hook_unset: "{{ rotate_webhooks | dict2items | rejectattr('value') | map(attribute='key') | list }}"
+    _rotate_hook_shared: >-
+      {{ (rotate_webhooks.values() | select | list | length)
+         - (rotate_webhooks.values() | select | unique | list | length) }}
+  no_log: true
+
+- name: "Rotate | discord: every webhook answers"
+  ansible.builtin.assert:
+    that: _rotate_hook_bad | length == 0
+    fail_msg: >-
+      Discord didn't accept: {{ _rotate_hook_bad | map(attribute='key') | join(', ') }}
+      (HTTP {{ _rotate_hook_bad | map(attribute='value') | join(', ') }}). Make a new webhook, then
+      scripts/rotate-secret.sh write discord_<name>.
+    quiet: true
+  vars:
+    _rotate_hook_bad: "{{ _rotate_hook_status | dict2items | rejectattr('value', 'equalto', 200) | list }}"
+
+- name: "Rotate | discord: result"
+  ansible.builtin.debug:
+    msg: >-
+      discord: {{ _rotate_hook_status | length }} webhooks answer.
+      {{ 'Using the fallback: ' ~ (_rotate_hook_unset | join(', ')) ~ '.' if _rotate_hook_unset else '' }}
+      {{ 'WARNING: ' ~ _rotate_hook_shared ~ ' of them repeat a URL another one uses.' if _rotate_hook_shared | int > 0 else '' }}

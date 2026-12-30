@@ -100,7 +100,7 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | `pg_restore_test.yml` | Restore rehearsal: the newest fetched Postgres dump into a throwaway pod |
 | `alert_test.yml` | Alerting rehearsal: a crash loop and a failed `pg_dump` Job must alert in Discord `#alerts` |
 | `identify_nodes.yml` | Finds and identifies freshly imaged nodes on the site LAN |
-| `rotate.yml` | Checks and rotates the SSH keys and Tailscale clients, one `--tags` each. Read-only without `-e step=` ([SECRETS_ROTATION.md](./docs/SECRETS_ROTATION.md)) |
+| `rotate.yml` | Checks and rotates the SSH keys, Tailscale clients and `admin`'s sudo password, one `--tags` each. Also checks the Discord webhooks. Read-only without `-e step=` ([SECRETS_ROTATION.md](./docs/SECRETS_ROTATION.md)) |
 | `tailscale_admin.yml` | Tailscale policy (dry run by default; `-e confirm=true` applies) |
 | `wake.yml` | Wake-on-LAN for laptop-01, then waits for SSH |
 
@@ -116,7 +116,7 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | ☸️ | [K8S_CLUSTER.md](./docs/K8S_CLUSTER.md) | Building the cluster, Flux, etcd backups and restore, troubleshooting |
 | 🏞️ | [K8S_SITE.md](./docs/K8S_SITE.md) | The remote site: access paths, site LAN, router UI, power and wake-up, break-glass, one-time setup, moving to another site |
 | 🏠 | [NETWORK.md](./docs/NETWORK.md) · [NODES.md](./NODES.md) | Node addresses and Tailscale ACLs; the four nodes at a glance |
-| 🔄 | [SECRETS_ROTATION.md](./docs/SECRETS_ROTATION.md) | Rotating the SSH keys and Tailscale clients, and the register of HomeLab's secrets |
+| 🔄 | [SECRETS_ROTATION.md](./docs/SECRETS_ROTATION.md) | Rotating SSH keys, Tailscale clients and other values, and the register of HomeLab's secrets |
 | 🩺 | [TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | SSH, Ansible and Tailscale problems |
 | 💻 | [REMOTE_ACCESS.md](./docs/REMOTE_ACCESS.md) | SSH from your laptop into WSL on the main PC: tailnet-only, SSH key + TOTP |
 | 🤝 | [CONTRIBUTING.md](./CONTRIBUTING.md) | Branches, signed commits, Conventional Commits, Ansible style |
@@ -146,7 +146,7 @@ HomeLab/
     k8s_client/                                         # the controller toolchain
   tailscale/policy.hujson.j2  # tailnet policy (tailscale_admin.yml)
   scripts/sign-breakglass.sh  # one-hour SSH certificates
-  scripts/rotate-secret.sh    # new SSH keys, tested credentials into secrets.sops.yaml
+  scripts/rotate-secret.sh    # change a secret: hidden prompt, test, encrypt, open the PR
   docs/K8S_*.md
   docs/REMOTE_ACCESS.md       # laptop → WSL: key + TOTP over the tailnet
 ```

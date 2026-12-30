@@ -10,14 +10,25 @@
     quiet: true
   run_once: true
 
+- name: "Rotate | A step this credential has"
+  ansible.builtin.assert:
+    that:
+      - not (step | default('check') == 'stage' and 'admin_sudo' in ansible_run_tags)
+      - not (step | default('check') != 'check' and 'discord' in ansible_run_tags)
+    fail_msg: >-
+      admin_sudo has no stage step, and discord is only ever checked: a changed webhook is installed by
+      its sender's playbook. See docs/SECRETS_ROTATION.md "Other values".
+    quiet: true
+  run_once: true
+
 - name: "Rotate | One credential at a time"
   ansible.builtin.assert:
     that:
       - ansible_run_tags | length == 1
-      - ansible_run_tags[0] in ['tailscale_nodes', 'tailscale_admin', 'ssh_admin', 'ssh_ansible']
+      - ansible_run_tags[0] in ['tailscale_nodes', 'tailscale_admin', 'ssh_admin', 'ssh_ansible', 'admin_sudo']
     fail_msg: >-
       step={{ step | default('') }} changes one credential at a time. Pick it with
-      --tags tailscale_nodes, tailscale_admin, ssh_admin or ssh_ansible.
+      --tags tailscale_nodes, tailscale_admin, ssh_admin, ssh_ansible or admin_sudo.
     quiet: true
   run_once: true
   when: step | default('check') != 'check'
