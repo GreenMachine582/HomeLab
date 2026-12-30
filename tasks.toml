@@ -12,24 +12,6 @@
 
 schema = 1
 
-[phases.k8s-upgrades]
-title = "Kubernetes patch upgrades"
-order = 1
-summary = "`k8s_upgrade.yml` rolls a Kubernetes patch release out, control plane first, then node by node."
-done_when = "every node runs the k8s_version in inventories/group_vars/k8s.yml"
-
-[[tasks]]
-id = "run-k8s-1368"
-title = "Run k8s_upgrade.yml for Kubernetes 1.36.8"
-type = "chore"
-phase = "k8s-upgrades"
-owner = "you"
-priority = 1
-summary = """
-#57 set `k8s_version` to 1.36.8. In WSL, on an up-to-date `main`: `ansible-playbook playbooks/k8s_upgrade.yml --check`,
-then the real run. If the nodes already run 1.36.8, just mark this done.
-"""
-
 [phases.edge-as-code]
 title = "Cloudflare and Tailscale admin as code"
 order = 2

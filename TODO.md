@@ -10,14 +10,6 @@ The nodes are in [NODES.md](./NODES.md), the playbooks in [README.md](./README.m
 Generated from [`tasks.toml`](./tasks.toml) by `rk tasks render`: edit that file, not this block.
 
 <!-- >>> repo-kit: tasks -->
-## Kubernetes patch upgrades
-
-`k8s_upgrade.yml` rolls a Kubernetes patch release out, control plane first, then node by node.
-
-Done when every node runs the k8s_version in inventories/group_vars/k8s.yml
-
-- [ ] **(you)** Run k8s_upgrade.yml for Kubernetes 1.36.8
-
 ## Cloudflare and Tailscale admin as code
 
 The Tailscale policy is already code (`tailscale_admin.yml`). The Cloudflare security rules are still made by hand
