@@ -43,12 +43,19 @@
   ],
   packageRules: [
     {
+      description: "config:recommended sets chore for every package in a rule, which beats the semanticCommitType above",
+      matchPackageNames: ["*"],
+      semanticCommitType: "build",
+    },
+    {
       description: "Automerge minor and patch, except 0.x (where a minor can break)",
       matchUpdateTypes: ["minor", "patch"],
       matchCurrentVersion: "!/^v?0\\./",
       automerge: true,
       automergeType: "pr",
-      platformAutomerge: true,
+      // Renovate merges, not GitHub: with platformAutomerge on, GitHub merges as
+      // soon as the checks pass and automergeSchedule is ignored.
+      platformAutomerge: false,
       automergeSchedule: ["* 9-16 * * 1-5"],
     },
     {
