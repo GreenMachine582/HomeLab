@@ -217,21 +217,25 @@ Old ciphertext stays in git history, so after an age key leaks, replace every va
 
 `scripts/rotate-secret.sh` fills in **Last rotated** in the PR that changes the value. `TBD`: not rotated since this register began (30 Dec 2026).
 
-| Secret | Where it's used | Last rotated | How |
-|---|---|---|---|
-| `vault_tailscale_oauth_client_id` / `_secret` | `roles/tailscale`, when a node joins | TBD | [Tailscale clients](#-tailscale-clients) |
-| `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | TBD | [Tailscale clients](#-tailscale-clients) |
-| `vault_admin_ssh_pubkey` | `admin` on the nodes | TBD | [SSH keys](#-ssh-keys) |
-| `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | TBD | [SSH keys](#-ssh-keys) |
-| `vault_admin_become_password` | `admin`'s sudo password on the nodes | 30 Dec 2026 | [Other values](#-other-values) |
-| `vault_discord_alerts_webhook` | Fallback for a missing `vault_discord_webhook_*` | 30 Dec 2026 | [Other values](#-other-values) |
-| `vault_discord_webhook_node_boot` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_discord_webhook_ssh_logins` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_discord_webhook_etcd_backup` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_discord_webhook_site_power` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_discord_webhook_wol` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_discord_webhook_ansible` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_discord_webhook_bootstrap` | Alerts | TBD | [Other values](#-other-values) |
-| `vault_k8s_etcd_encryption_key` | Encrypts Kubernetes Secrets in etcd | 30 Dec 2026 (created) | [K8S_CLUSTER.md › Rotating the key](./K8S_CLUSTER.md#rotating-the-key). Never replace the value in place |
-| Age keys (yours, Flux's, recovery) | Everything encrypted with SOPS | 26 Dec 2026 | [K8S_CLUSTER.md › Age keys](./K8S_CLUSTER.md#️-age-keys) |
-| Break-glass CA, `.ssh/homelab-user-ca` | One-hour SSH certificates | TBD | Move the old key pair away, then the [Break-glass CA](./K8S_SITE.md#-one-time-setup) steps again |
+**Every** is how often to replace it: `N months`, or `If exposed`. On Mondays, homelab-cluster's `rotation-reminder` posts to
+`#deploys` what is overdue, `TBD` or due within 30 days, here and in the cluster's own register. Keep to those forms and to dates like
+`30 Dec 2026`: it fails, and alerts, on a row it can't read.
+
+| Secret | Where it's used | Last rotated | How | Every |
+|---|---|---|---|---|
+| `vault_tailscale_oauth_client_id` / `_secret` | `roles/tailscale`, when a node joins | TBD | [Tailscale clients](#-tailscale-clients) | 12 months |
+| `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | TBD | [Tailscale clients](#-tailscale-clients) | 12 months |
+| `vault_admin_ssh_pubkey` | `admin` on the nodes | TBD | [SSH keys](#-ssh-keys) | 12 months |
+| `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | TBD | [SSH keys](#-ssh-keys) | 12 months |
+| `vault_admin_become_password` | `admin`'s sudo password on the nodes | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_alerts_webhook` | Fallback for a missing `vault_discord_webhook_*` | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_node_boot` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_ssh_logins` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_etcd_backup` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_site_power` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_wol` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_ansible` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_discord_webhook_bootstrap` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
+| `vault_k8s_etcd_encryption_key` | Encrypts Kubernetes Secrets in etcd | 30 Dec 2026 (created) | [K8S_CLUSTER.md › Rotating the key](./K8S_CLUSTER.md#rotating-the-key). Never replace the value in place | If exposed |
+| Age keys (yours, Flux's, recovery) | Everything encrypted with SOPS | 26 Dec 2026 | [K8S_CLUSTER.md › Age keys](./K8S_CLUSTER.md#️-age-keys) | If exposed |
+| Break-glass CA, `.ssh/homelab-user-ca` | One-hour SSH certificates | TBD | Move the old key pair away, then the [Break-glass CA](./K8S_SITE.md#-one-time-setup) steps again | If exposed |
