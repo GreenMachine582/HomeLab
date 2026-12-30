@@ -5,7 +5,7 @@ register of every secret HomeLab holds. The cluster's own secrets are in homelab
 [SECRETS.md](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/SECRETS.md).
 
 **Quick links:** [🗺️ How it works](#️-how-it-works) · [✅ Before you start](#-before-you-start) ·
-[🌐 Tailscale clients](#-tailscale-clients) · [🔑 SSH keys](#-ssh-keys) ·
+[🌐 Tailscale clients](#-tailscale-clients) · [🔑 SSH keys](#-ssh-keys) · [🧾 Other values](#-other-values) ·
 [🩺 If something goes wrong](#-if-something-goes-wrong) · [🚨 If it leaked](#-if-it-leaked) ·
 [🗓️ Rotation register](#️-rotation-register)
 
@@ -144,6 +144,46 @@ The file names stay the same, so the inventory and `ssh rpi-03` need no change.
 
 ---
 
+## 🧾 Other values
+
+For the values `rotate.yml` doesn't cover: `admin`'s sudo password and the Discord webhooks.
+
+1. Do the **First** column of the table below.
+2. In WSL, write the new value to the branch. List the names to change on the `for` line. Each value is asked for twice,
+   hidden, and is never shown or saved unencrypted:
+   ```bash
+   cd "$WT" && (
+     f=inventories/group_vars/all/secrets.sops.yaml
+     for name in vault_admin_become_password vault_discord_alerts_webhook; do
+       IFS= read -rsp "New $name: " a; echo
+       IFS= read -rsp "Again: " b; echo
+       [ -n "$a" ] && [ "$a" = "$b" ] || { echo "STOPPED at $name: empty or different"; exit 1; }
+       printf '%s' "$a" | python3 -c 'import json, sys; print(json.dumps(sys.stdin.read()))' |
+         sops set --value-stdin "$f" "[\"$name\"]" || { echo "STOPPED at $name"; exit 1; }
+       echo "OK: $name"
+     done
+   )
+   ```
+3. Commit from Windows, open the PR and merge it. Fill in the [register](#️-rotation-register) in the same PR.
+4. In WSL: `cd ~/homelab && git pull`, then run the **After merging** column.
+
+| Value | First | After merging |
+|---|---|---|
+| `vault_admin_become_password` | Log in as `admin` on **each node** and run `passwd`, then test with `sudo -k; sudo -v` | Nothing. The role sets it only where `admin` has no password, such as a new node |
+| `vault_discord_alerts_webhook` | Create the webhook in Discord | Nothing while all seven below are set: it's their fallback. If one is missing, run that one's playbook |
+| `vault_discord_webhook_node_boot` | Create the webhook | `bootstrap.yml --tags notify` |
+| `vault_discord_webhook_ssh_logins` | Create the webhook | `bootstrap.yml --tags notify`, then `controller.yml -K --tags dev_wsl` |
+| `vault_discord_webhook_etcd_backup` | Create the webhook | `cluster.yml --tags etcd_backup` |
+| `vault_discord_webhook_site_power` | Create the webhook | `bootstrap.yml --tags laptop` |
+| `vault_discord_webhook_wol` | Create the webhook | `bootstrap.yml --tags wol` |
+| `vault_discord_webhook_ansible` | Create the webhook | `controller.yml -K --tags client` |
+| `vault_discord_webhook_bootstrap` | Create the webhook | Nothing: `bootstrap.yml` reads it on each run |
+
+Delete an old webhook in Discord only after its new one has posted.
+[Changing a Discord webhook](./K8S_BOOTSTRAP.md#-changing-a-discord-webhook) has a check that every webhook answers.
+
+---
+
 ## 🩺 If something goes wrong
 
 | What happened | What to do |
@@ -180,7 +220,9 @@ Fill in **Last rotated** in the PR that changes the value. `TBD`: not rotated si
 | `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | TBD | [Tailscale clients](#-tailscale-clients) |
 | `vault_admin_ssh_pubkey` | `admin` on the nodes | TBD | [SSH keys](#-ssh-keys) |
 | `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | TBD | [SSH keys](#-ssh-keys) |
-| `vault_admin_become_password` | `admin`'s sudo password on a new node | TBD | Run `passwd` as `admin` on each node, then change the value with `sops`. The role only sets it where `admin` has none, so the value alone changes nothing |
-| `vault_discord_*` | Alerts | TBD | [K8S_BOOTSTRAP.md › Changing a Discord webhook](./K8S_BOOTSTRAP.md#-changing-a-discord-webhook) |
+| `vault_admin_become_password` | `admin`'s sudo password on a new node | 30 Dec 2026 | [Other values](#-other-values) |
+| `vault_discord_alerts_webhook` | Fallback for a missing `vault_discord_webhook_*` | 30 Dec 2026 | [Other values](#-other-values) |
+| `vault_discord_webhook_*` (seven) | Alerts, one per sender | TBD | [Other values](#-other-values) |
+| `vault_k8s_etcd_encryption_key` | Encrypts Kubernetes Secrets in etcd | 30 Dec 2026 (created) | [K8S_CLUSTER.md › Rotating the key](./K8S_CLUSTER.md#rotating-the-key). Never replace the value in place |
 | Age keys (yours, Flux's, recovery) | Everything encrypted with SOPS | 26 Dec 2026 | [K8S_CLUSTER.md › Age keys](./K8S_CLUSTER.md#️-age-keys) |
 | Break-glass CA, `.ssh/homelab-user-ca` | One-hour SSH certificates | TBD | Move the old key pair away, then the [Break-glass CA](./K8S_SITE.md#-one-time-setup) steps again |
