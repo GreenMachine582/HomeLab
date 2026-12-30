@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.0](https://github.com/GreenMachine582/HomeLab/compare/v1.1.0...v1.2.0) (2026-12-30)
+
+
+### Features
+
+* **controller:** bootstrap script for a new controller, sops sums pinned ([fa171da](https://github.com/GreenMachine582/HomeLab/commit/fa171da91b5ccfd6e41efb26da4ba9020980ba1f))
+* **k8s:** encrypt Secrets at rest in etcd ([22c9225](https://github.com/GreenMachine582/HomeLab/commit/22c922531a8d7dfdee6865cb8b88bd1b1fc87f76))
+* **rotate:** change a secret with one command ([71fc4b1](https://github.com/GreenMachine582/HomeLab/commit/71fc4b187cf9f0ae404e3dcc360d3971861eb33b))
+* **rotate:** rotate the SSH keys and Tailscale clients ([9afc97d](https://github.com/GreenMachine582/HomeLab/commit/9afc97d38b946b05babbbf51071672bab3c3b346))
+* **secrets:** add the encrypted secrets file ([08933c2](https://github.com/GreenMachine582/HomeLab/commit/08933c2f1b0f6e96ba8ceb0d875dc312a44e5bc6))
+* **secrets:** add the etcd encryption key ([854ed75](https://github.com/GreenMachine582/HomeLab/commit/854ed7503c5d933961535f57933f87347e392c1a))
+* **secrets:** read Ansible's secrets from SOPS ([e88572a](https://github.com/GreenMachine582/HomeLab/commit/e88572a85589f84c44ac393de523401f0b45ff52))
+
+
+### Bug Fixes
+
+* **bootstrap:** make the hardening and notify tags reach their tasks ([ed0dfbd](https://github.com/GreenMachine582/HomeLab/commit/ed0dfbd30284551d3504e42571a3b3e43df84958))
+* **controller:** keep WSL's eth0 MTU large enough for Tailscale ([c1f4c36](https://github.com/GreenMachine582/HomeLab/commit/c1f4c36c4f6b1f174b4450264c547f96899619ae))
+* **controller:** let the toolchain tags reach their tasks ([3937c0f](https://github.com/GreenMachine582/HomeLab/commit/3937c0f7b86a96d6588dc54d748878c5dc5014c0))
+* **k8s:** never leave the API server without a manifest ([2c425a8](https://github.com/GreenMachine582/HomeLab/commit/2c425a844ba2fe8149cb60de86e64974dcf9d734))
+* **probe:** fail after 30 seconds when an SSH login stalls ([8d0a581](https://github.com/GreenMachine582/HomeLab/commit/8d0a581000d93361028bb6b9b9ef664bd2be9b96))
+* **secrets-guard:** accept the suffix sops writes by default ([6256159](https://github.com/GreenMachine582/HomeLab/commit/62561594c77c9b0a57e86ddb79cad9a4ccd6b757))
+* **status:** accept blocked HTTP to the Gateway from home ([2079a60](https://github.com/GreenMachine582/HomeLab/commit/2079a60f492b413cbcd2b8df1afd057a5111035e))
+* **users:** refuse to install SSH keys the controller doesn't have ([f1b5964](https://github.com/GreenMachine582/HomeLab/commit/f1b59642b1d881995b4b837e9bcf88010ce2e2af))
+
 ## [1.1.0](https://github.com/GreenMachine582/HomeLab/compare/v1.0.0...v1.1.0) (2026-12-28)
 
 
