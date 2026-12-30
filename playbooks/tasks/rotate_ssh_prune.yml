@@ -136,10 +136,17 @@
     - _rotate_prune
     - not _rotate_rehearse
 
+- name: "Rotate | {{ rotate_name }}: login alerts know only the merged key"
+  ansible.builtin.include_role:
+    name: base_hardening
+    tasks_from: login_alerts
+    apply:
+      tags: [ssh_ansible]
+  when:
+    - not _rotate_rehearse
+    - rotate_name == 'ssh_ansible'
+
 - name: "Rotate | {{ rotate_name }}: done on this node"
   ansible.builtin.debug:
-    msg: >-
-      {{ inventory_hostname }} trusts only the new {{ rotate_name }} key.
-      {{ 'Next: ansible-playbook playbooks/bootstrap.yml --tags notify, so logins with the new key are recognised as Ansible.'
-         if rotate_name == 'ssh_ansible' and inventory_hostname == ansible_play_hosts_all[-1] else '' }}
+    msg: "{{ inventory_hostname }} trusts only the new {{ rotate_name }} key."
   when: not _rotate_rehearse

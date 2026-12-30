@@ -5,7 +5,7 @@ nodes, and a register of every secret HomeLab holds. The cluster's own secrets a
 [SECRETS.md](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/SECRETS.md).
 
 **Quick links:** [🗺️ How it works](#️-how-it-works) · [✅ Before you start](#-before-you-start) ·
-[🌐 Tailscale clients](#-tailscale-clients) · [🔑 SSH keys](#-ssh-keys) · [🧾 Other values](#-other-values) ·
+[🌐 Tailscale clients](#-tailscale-clients) · [🔑 SSH keys](#-ssh-keys) · [🆘 Break-glass key](#-break-glass-key) · [🧾 Other values](#-other-values) ·
 [🩺 If something goes wrong](#-if-something-goes-wrong) · [🚨 If it leaked](#-if-it-leaked) ·
 [🗓️ Rotation register](#️-rotation-register)
 
@@ -176,15 +176,46 @@ The same steps for both. Do `ssh_admin` first: Ansible keeps its own key meanwhi
    In a new terminal, or after two hours, repeat step 2 first. To rehearse the rollback before that, add
    `-e rollback_test=true`: the first node removes the old key, waits, and puts it back. It takes about 5 minutes.
 6. **`ssh_admin`:** `ssh rpi-03` works with the new passphrase.
-   **`ssh_ansible`:** the login alerts recognise Ansible by its key, so tell the nodes about the new one. Until then,
-   each Ansible login posts to `#security`:
-   ```bash
-   ansible-playbook playbooks/bootstrap.yml --tags notify
-   ```
+   **`ssh_ansible`:** `#security` stays quiet. The login alerts recognise Ansible by its key: `stage` adds the new
+   one to them, and `finish` drops the old one. If Ansible's logins do post, run `bootstrap.yml --tags notify`.
 7. Run `rotate.yml` and `cluster_status.yml`. Then delete `.ssh/<key>.old` and `.ssh/<key>.old.pub`, and replace any
    backup copy you keep.
 
 The file names stay the same, so the inventory and `ssh rpi-03` need no change.
+
+---
+
+## 🆘 Break-glass key
+
+`.ssh/homelab-user-ca` signs the one-hour logins for when Tailscale is down. The nodes trust one at a time, copied
+from `.ssh`, so there's no overlap and no PR to wait for. First check that `ssh rpi-03` works: it's your way in
+meanwhile.
+
+1. Save a new passphrase in your password manager, then make the new key in WSL:
+   ```bash
+   cd ~/homelab && git pull
+   mv .ssh/homelab-user-ca .ssh/homelab-user-ca.old
+   mv .ssh/homelab-user-ca.pub .ssh/homelab-user-ca.old.pub
+   ssh-keygen -t ed25519 -C homelab-user-ca -f .ssh/homelab-user-ca
+   ```
+2. Put its public half on every node:
+   ```bash
+   ansible-playbook playbooks/bootstrap.yml --tags breakglass
+   ```
+3. Test it on every node, with a throwaway key signed for 5 minutes. It asks for the new passphrase once:
+   ```bash
+   t=$(mktemp -d); ssh-keygen -q -t ed25519 -N '' -f $t/bg
+   ssh-keygen -s .ssh/homelab-user-ca -I rotation-test -n admin -V +5m $t/bg.pub
+   for n in laptop-01 rpi-01 rpi-02 rpi-03; do
+     h=$(ssh -G $n | awk '/^hostname /{print $2}'); p=$(ssh -G $n | awk '/^port /{print $2}')
+     echo "== $n"; ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -i $t/bg -p $p admin@$h 'echo OK'
+   done; rm -r $t
+   ```
+   Every node prints `OK`, and each login posts to `#security`, as break-glass logins always should.
+4. Delete the two `.old` files, and replace your offline backup of the key and its passphrase. Then date it in the
+   register, in a PR.
+
+If a node refuses it, move the `.old` files back and run step 2 again.
 
 ---
 
@@ -272,4 +303,4 @@ that dates its row is merged, so merge it even if you changed the value by hand.
 | `vault_discord_webhook_bootstrap` | Alerts | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
 | `vault_k8s_etcd_encryption_key` | Encrypts Kubernetes Secrets in etcd | 30 Dec 2026 (created) | [K8S_CLUSTER.md › Rotating the key](./K8S_CLUSTER.md#rotating-the-key). Never replace the value in place | If exposed |
 | Age keys (yours, Flux's, recovery) | Everything encrypted with SOPS | 26 Dec 2026 | [K8S_CLUSTER.md › Age keys](./K8S_CLUSTER.md#️-age-keys) | If exposed |
-| Break-glass CA, `.ssh/homelab-user-ca` | One-hour SSH certificates | TBD | Move the old key pair away, then the [Break-glass CA](./K8S_SITE.md#-one-time-setup) steps again | If exposed |
+| Break-glass CA, `.ssh/homelab-user-ca` | One-hour SSH certificates | 30 Dec 2026 | [Break-glass key](#-break-glass-key) | If exposed |

@@ -86,6 +86,19 @@
     exclusive: false
   when: step | default('check') == 'stage'
 
+# Before the first login with the new key, or each one posts to #security.
+- name: "Rotate | {{ rotate_name }}: login alerts know the old and the new key"
+  ansible.builtin.include_role:
+    name: base_hardening
+    tasks_from: login_alerts
+    apply:
+      tags: [ssh_ansible]
+  vars:
+    notify_quiet_ansible_pubkey: "{{ rotate_pubkey }}\n{{ lookup('ansible.builtin.file', rotate_key ~ '.new.pub') }}"
+  when:
+    - step | default('check') == 'stage'
+    - rotate_name == 'ssh_ansible'
+
 # ── finish: is the merged key the one we're about to keep? ────────────────────
 - name: "Rotate | {{ rotate_name }}: secrets.sops.yaml holds the key to keep"
   ansible.builtin.assert:
