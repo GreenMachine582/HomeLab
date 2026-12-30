@@ -45,8 +45,29 @@ If it stops partway, fix the cause and run the same command again. It uses the W
 signed there, and only gives them names and encrypted values. It looks for the clone in `%USERPROFILE%\dev\HomeLab\HomeLab`; set
 `HOMELAB_WINDOWS_REPO` to its `/mnt/c/...` path if yours is elsewhere.
 
-**Over SSH**, where WSL may not be able to run Windows programs, add `--to <worktree>`: it only writes the file and the
-date to a worktree you made with `rk wt start`. Commit from Windows and open the PR yourself.
+### 🪟 If WSL can't run Windows programs
+
+The script then stops before it asks for anything. This can happen over SSH, or when WSL has lost its handler for `.exe` files.
+Make the branch yourself and use `--to`, which asks, tests, encrypts and dates the register, but leaves git to you:
+
+1. On Windows, in the HomeLab clone. It prints the worktree's path:
+   ```powershell
+   rk wt start chore/rotate-tailscale-clients
+   ```
+2. In WSL, with that path written as `/mnt/c/...`:
+   ```bash
+   scripts/rotate-secret.sh write tailscale_nodes tailscale_admin --to /mnt/c/Users/<you>/dev/wt/<repo>/<worktree>
+   ```
+3. On Windows, in the worktree, commit both changed files and push. Then open the PR, wait for CI and merge it.
+4. Run the commands step 2 printed, then `rk wt done <branch>`.
+
+**To see whether the handler is missing:** `ls /proc/sys/fs/binfmt_misc/` should list `WSLInterop`, and this should print your Windows
+version. "Exec format error" means it's missing:
+```bash
+(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /c ver)
+```
+Restarting WSL often brings it back: close its terminals, run `wsl --terminate <distro>` on Windows, and open it again. Don't use
+`wsl --shutdown`, which also stops Docker Desktop. If it's still missing, `--to` always works.
 
 > [!NOTE]
 > The two `*_ssh_pubkey` values are **public** keys, so exposing them is harmless. Rotate an SSH key when its private
@@ -101,6 +122,7 @@ Nodes already on the tailnet aren't affected: the clients only mint join keys an
    ```bash
    scripts/rotate-secret.sh write tailscale_nodes     # or tailscale_admin, or both
    ```
+   WSL can't run Windows programs? Use [these steps](#-if-wsl-cant-run-windows-programs) for this one.
 3. Merge the PR.
 4. In WSL, once per client:
    ```bash
@@ -137,6 +159,7 @@ The same steps for both. Do `ssh_admin` first: Ansible keeps its own key meanwhi
    ```bash
    scripts/rotate-secret.sh write ssh_admin
    ```
+   WSL can't run Windows programs? Use [these steps](#-if-wsl-cant-run-windows-programs) for this one.
 5. Switch, and remove the old key:
    ```bash
    git pull
@@ -167,6 +190,7 @@ The file names stay the same, so the inventory and `ssh rpi-03` need no change.
    scripts/rotate-secret.sh write admin_sudo discord_alerts
    ```
    It asks for each value, hidden, and tests it. Then it opens the PR ([what it does](#-from-a-new-value-to-a-pr)).
+   WSL can't run Windows programs? Use [these steps](#-if-wsl-cant-run-windows-programs) for this one.
 2. Merge the PR.
 3. Run the commands it printed. They're in the PR too:
 
@@ -191,6 +215,7 @@ The file names stay the same, so the inventory and `ssh rpi-03` need no change.
 
 | What happened | What to do |
 |---|---|
+| `rotate-secret.sh` says WSL can't run Windows programs | Nothing changed. Use [`--to`](#-if-wsl-cant-run-windows-programs) |
 | You want to stop before the PR merges | Delete `.ssh/<key>.new` and `.new.pub`, then run `bootstrap.yml --tags users`: it removes the staged key |
 | `bootstrap.yml` stops at "secrets.sops.yaml has the key Ansible uses" (or "your admin key") | A rotation is merged but not finished. Run `finish` |
 | `finish` stopped partway | Fix the cause and run it again. It continues where it stopped |
@@ -218,7 +243,8 @@ Old ciphertext stays in git history, so after an age key leaks, replace every va
 `scripts/rotate-secret.sh` fills in **Last rotated** in the PR that changes the value. `TBD`: not rotated since this register began (30 Dec 2026).
 
 **Every** is how often to replace it: `N months`, or `If exposed`. On Mondays, homelab-cluster's `rotation-reminder` posts to
-`#deploys` what is overdue, `TBD` or due within 30 days, here and in the cluster's own register. Keep to those forms and to dates like
+`#deploys` what is overdue, `TBD` or due within 30 days, here and in the cluster's own register. A secret leaves that list once the PR
+that dates its row is merged, so merge it even if you changed the value by hand. Keep to those forms and to dates like
 `30 Dec 2026`: it fails, and alerts, on a row it can't read.
 
 | Secret | Where it's used | Last rotated | How | Every |
