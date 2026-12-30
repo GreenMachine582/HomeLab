@@ -223,8 +223,8 @@ Old ciphertext stays in git history, so after an age key leaks, replace every va
 
 | Secret | Where it's used | Last rotated | How | Every |
 |---|---|---|---|---|
-| `vault_tailscale_oauth_client_id` / `_secret` | `roles/tailscale`, when a node joins | TBD | [Tailscale clients](#-tailscale-clients) | 12 months |
-| `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | TBD | [Tailscale clients](#-tailscale-clients) | 12 months |
+| `vault_tailscale_oauth_client_id` / `_secret` | `roles/tailscale`, when a node joins | 30 Dec 2026 | [Tailscale clients](#-tailscale-clients) | 12 months |
+| `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | 30 Dec 2026 | [Tailscale clients](#-tailscale-clients) | 12 months |
 | `vault_admin_ssh_pubkey` | `admin` on the nodes | TBD | [SSH keys](#-ssh-keys) | 12 months |
 | `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | TBD | [SSH keys](#-ssh-keys) | 12 months |
 | `vault_admin_become_password` | `admin`'s sudo password on the nodes | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
