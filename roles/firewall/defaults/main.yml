@@ -29,6 +29,18 @@ ssh_old_port_cleanup: false
 # network). Empty by default.
 firewall_trusted_sources: []
 
+# true keeps those every-port rules and logs new connections that reach them.
+# false deletes them, leaving only the lists below.
+firewall_trust_sources: true
+
+# Ports open to cluster sources, placed above every other allow. Like
+# firewall_rules, but src is a list; an empty one skips the rule on that node.
+firewall_node_rules: []
+
+# Ports blocked for these sources (same format), placed first and logged. For a
+# source that a wider rule would let in, such as a node inside the LAN subnet.
+firewall_denied_rules: []
+
 # UFW routed/forward policy (allow, deny, reject). Empty leaves it untouched.
 firewall_routed_policy: ""
 

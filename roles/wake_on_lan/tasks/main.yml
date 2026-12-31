@@ -54,9 +54,9 @@
   when: wol_waker | bool
   tags: [wol]
   block:
-    - name: "WoL | Install wakeonlan"
+    - name: "WoL | Install wakeonlan and ping"
       ansible.builtin.apt:
-        name: wakeonlan
+        name: [wakeonlan, iputils-ping]
         state: present
 
     - name: "WoL | Script directory"

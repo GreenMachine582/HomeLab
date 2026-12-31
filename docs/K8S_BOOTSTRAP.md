@@ -136,7 +136,7 @@ It prompts once, hidden, for the install user's password, if any targeted node i
    can never suspend, and the battery charge is capped at 80% if the firmware allows it. A power monitor posts site power loss and restore to Discord, and shuts down
    cleanly at 15% battery.
    **`wake_on_lan`** (tag `wol`): arms Wake-on-LAN on nodes with `wol_mac` (laptop-01, which has no AC power-on), and
-   has the Pis wake them after every boot. `playbooks/wake.yml` wakes them on demand and waits for SSH. See
+   has the Pis wake them after every boot. `playbooks/wake.yml` wakes them on demand and waits for a ping. See
    [K8S_SITE.md](./K8S_SITE.md).
 7. **`tailscale`**: installs it from the Debian repo, then joins the tailnet with a freshly minted, single-use,
    tagged auth key. It also applies `tailscale_advertise_routes`: laptop-01's Gateway /32 always, and the site

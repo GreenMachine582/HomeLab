@@ -9,7 +9,7 @@ Runs from **WSL on the main PC**, in `~/homelab`, like the bootstrap.
 **Quick links:** [📦 What you get](#-what-you-get) · [📋 Before the first run](#-before-the-first-run) · [▶️ Run](#️-run) ·
 [✅ Verify](#-verify) · [🐝 Cilium and Flux](#-cilium-and-flux) · [🔌 Envoy and the Pi 4s](#-envoy-and-the-pi-4s) ·
 [🔄 Flux](#-flux-m3) · [🔐 Secret encryption](#-secret-encryption) · [💾 etcd backups](#-etcd-backups) · [🗄️ Backup drive](#️-backup-drive-m4) ·
-[🩺 Troubleshooting](#-troubleshooting)
+[🧱 Firewall between nodes](#-firewall-between-nodes) · [🩺 Troubleshooting](#-troubleshooting)
 
 ---
 
@@ -69,8 +69,8 @@ The plays, in order:
    - on the Pi, `cgroup_enable=memory` plus a reboot if the memory cgroup is off;
    - containerd; kubelet/kubeadm/kubectl pinned and held, kubelet pinned to `node_ip`; both start only after
      `time-sync.target`, so a Pi never starts pods on a stale clock; crictl (`cri-tools`) configured for containerd;
-   - UFW: trusts the other nodes and the pod network, allows SSH and 6443 from the LAN and the tailnet, routed policy
-     `allow`.
+   - UFW: allows SSH and 6443 from the LAN and the tailnet, but no SSH between nodes; trusts other traffic from the nodes
+     and the pod network ([Firewall between nodes](#-firewall-between-nodes)); routed policy `allow`.
 3. **laptop-01**: `kubeadm init` without kube-proxy, then the admin kubeconfig copied to
    `/home/homelab/.kube/config` and fetched to WSL as `~/.kube/homelab.conf`. Then Cilium, waiting until it's healthy.
 4. **Workers**: `kubeadm join` via `k8s-api` with a 30-minute token.
@@ -96,7 +96,7 @@ ansible-playbook playbooks/cluster.yml     # re-run: no changes
 
 | Add | Effect |
 |---|---|
-| `-e status_ufw=true` | Lists each node's firewall rules |
+| `-e status_ufw=true` | Lists each node's firewall rules, and the node and pod traffic that no port rule covers |
 | `-e status_verbose=true` | Lists the firewall rules and prints the full kubelet, Cilium and Gateway logs. It's long, so use it only when chasing a fault |
 | `ANSIBLE_DISPLAY_SKIPPED_HOSTS=false` before the command | Leaves out skipped tasks. Not set in `ansible.cfg`, because Ansible then names a task only once it has a result, which hides what a long wait is doing |
 
@@ -503,6 +503,31 @@ changes nothing.
   then follow [Real restore](#-real-restore-disaster-only) (etcd) or the Postgres runbook.
 
 </details>
+
+---
+
+## 🧱 Firewall between nodes
+
+`firewall_node_rules` in `group_vars/k8s.yml` lists the ports the nodes and pods need. SSH between nodes is blocked.
+Until the list is proven, everything else from them is still let in by the older every-port rules, and logged
+(`firewall_trust_sources: true`).
+
+```bash
+ansible-playbook playbooks/cluster_status.yml -e status_ufw=true     # see "Firewall traffic report"
+```
+
+- **`packets only the every-port rules let in`** should stay near 0. The count restarts when UFW reloads.
+- **`every-port rule: rpi-03 to TCP 1234`** is a port missing from the list. Add it, or decide it should be blocked.
+- **`blocked: … to TCP <ssh_port>`** means something on that node, or a pod there, tried SSH. Nothing should.
+- **Packets with no log line** are replies that connection tracking skips, such as to the Gateway's proxy.
+
+If blocking something breaks the cluster, this lets everything but SSH through again:
+
+```bash
+ansible-playbook playbooks/cluster.yml --tags firewall -e firewall_trust_sources=true
+```
+
+`cilium connectivity test` reaches other ports on the nodes, so its traffic shows up here too.
 
 ---
 
