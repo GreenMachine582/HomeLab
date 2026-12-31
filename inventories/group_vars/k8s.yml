@@ -192,10 +192,11 @@ firewall_node_rules:
 firewall_denied_rules:
   - { port: "{{ ssh_port }}", proto: tcp, src: "{{ firewall_other_nodes }}", comment: "No SSH between nodes" }
 
-# Every port from the nodes and pods, from before the list above. Kept for now
-# and logged, to show what the list misses: cluster_status.yml -e status_ufw=true.
-# Once a day with the nightly backups shows nothing, set the switch to false.
-firewall_trust_sources: true
+# Every port from the nodes and pods, from before the list above. false deletes
+# these rules. If a missing port breaks something, true brings them back, logged:
+# cluster.yml --tags firewall -e firewall_trust_sources=true
+# (docs/K8S_CLUSTER.md, Firewall between nodes).
+firewall_trust_sources: false
 firewall_trusted_sources: >-
   {{ groups['k8s'] | map('extract', hostvars, 'node_ip') | list + [k8s_pod_cidr] }}
 
