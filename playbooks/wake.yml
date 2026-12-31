@@ -2,7 +2,7 @@
 # playbooks/wake.yml
 #
 # Wakes powered-off nodes (wol_mac in host_vars, e.g. laptop-01) from a Pi
-# at the site, then waits until each answers SSH. Boot takes a couple of
+# at the site, then waits until each answers a ping. Boot takes a couple of
 # minutes; the poll covers that.
 #
 #   ansible-playbook playbooks/wake.yml                       # all targets
@@ -30,7 +30,7 @@
         probe_allow_fresh: false
 
 # run_once: the first worker that answered the probe sends the packets.
-- name: "Wake | Magic packets, then wait for SSH"
+- name: "Wake | Magic packets, then wait for an answer"
   hosts: k8s_workers
   become: true
   gather_facts: false
@@ -44,7 +44,7 @@
       environment:
         WOL_NOTIFY: "false"
       register: _wake
-      changed_when: "'SSH up after' in _wake.stdout"
+      changed_when: "': up after' in _wake.stdout"
       failed_when: false
       run_once: true
 

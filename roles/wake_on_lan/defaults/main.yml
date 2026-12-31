@@ -9,7 +9,7 @@ wol_mac: ""
 wol_interface: "{{ ansible_default_ipv4.interface }}"
 
 # Waker side: after it boots (e.g. power restored), send magic packets to
-# every target until it answers SSH, for up to wol_wake_minutes.
+# every target until it answers a ping, for up to wol_wake_minutes.
 wol_waker: false
 # Only one waker posts the Discord result, so three Pis don't post three.
 wol_report: false
