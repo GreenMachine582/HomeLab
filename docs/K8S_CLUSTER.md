@@ -69,7 +69,8 @@ The plays, in order:
    - on the Pi, `cgroup_enable=memory` plus a reboot if the memory cgroup is off;
    - containerd; kubelet/kubeadm/kubectl pinned and held, kubelet pinned to `node_ip`; both start only after
      `time-sync.target`, so a Pi never starts pods on a stale clock; crictl (`cri-tools`) configured for containerd;
-   - UFW: trusts the other nodes and the pod network, allows 6443 from the LAN and the tailnet, routed policy `allow`.
+   - UFW: trusts the other nodes and the pod network, allows SSH and 6443 from the LAN and the tailnet, routed policy
+     `allow`.
 3. **laptop-01**: `kubeadm init` without kube-proxy, then the admin kubeconfig copied to
    `/home/homelab/.kube/config` and fetched to WSL as `~/.kube/homelab.conf`. Then Cilium, waiting until it's healthy.
 4. **Workers**: `kubeadm join` via `k8s-api` with a 30-minute token.
@@ -504,7 +505,8 @@ changes nothing.
 - **`kubectl` can't resolve `k8s-api`**: re-run `controller.yml -K --tags client` (it writes the hosts entry in WSL).
 - **`cilium-health-ep … no route to host` / pods can't reach the other node**: cross-node (VXLAN) traffic is being
   dropped. Run `cluster_status.yml`. If it warns about a second LAN address (e.g. laptop Wi-Fi), that's the likely
-  source. `ufw_rules` allow Cilium's ports (8472/udp, 4240, 4244, 10250) from the whole LAN for this reason.
+  source: UFW trusts only each node's `node_ip`. Turn the second address off (`node_disable_wifi` in `host_vars`, then
+  `bootstrap.yml --tags network --limit <node>`).
 - **The Pis go NotReady after a reboot or power cut** (kubelet logs "node not registered", `kubectl logs` fails with
   `Authorization error (user=kube-apiserver-kubelet-client … nodes/proxy)`): in `cluster_status.yml`, look at
   `resolve k8s-api` and the `/etc/hosts` line under `kubelet`. Raspberry Pi OS runs cloud-init with

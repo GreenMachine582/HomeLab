@@ -217,6 +217,20 @@
           removes them (firewall_prune_unmanaged_sources).
       when: _ufw_other | length > 0
 
+    # Every rule should name a source; only loopback is open to any.
+    - name: "Status | Warn about UFW rules open to any address"
+      vars:
+        _ufw_any: >-
+          {{ _ufw.stdout_lines | select('search', '(ALLOW|LIMIT) IN +Anywhere')
+             | reject('search', '^Anywhere( [(]v6[)])? on lo ') | map('regex_replace', ' +', ' ') | list }}
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: {{ inventory_hostname }} has {{ _ufw_any | length }} UFW
+          rules open to any address ({{ _ufw_any | join('; ') }}).
+          cluster.yml --tags firewall removes the one for SSH; delete any other
+          by hand with ufw delete.
+      when: _ufw_any | length > 0
+
 # What the old Compose stack left behind: Docker, a host Postgres or Redis,
 # its data dirs, stray /opt and /srv entries, and cron lines. All read-only.
 # Not flagged: containerd (the cluster runtime, from Docker's apt repo), the
