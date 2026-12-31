@@ -1,7 +1,25 @@
 ---
 # roles/firewall/tasks/main.yml
-# Applies UFW rules additively — no reset, so existing SSH access is never interrupted.
+# Applies UFW rules without a reset, and removes old ones only after the new ones
+# are in, so existing SSH access is never interrupted.
 # firewall_rules is passed from the playbook (e.g. firewall_rules: "{{ ufw_rules }}").
+
+# Before any change: the role opens SSH only through firewall_rules, so without
+# one of these the default deny would lock the node.
+- name: "Firewall | Assert SSH is allowed from a real source"
+  ansible.builtin.assert:
+    that: _firewall_ssh_ports | length > 0
+    fail_msg: >-
+      firewall_rules has no rule for ssh_port with a src address, so applying it
+      would lock out SSH. See ufw_rules in group_vars/k8s.yml.
+    quiet: true
+  vars:
+    _firewall_ssh_ports: >-
+      {{ firewall_rules | default([]) | selectattr('src', 'defined')
+         | rejectattr('src', 'search', 'EDIT_BEFORE_USE|^any$')
+         | map(attribute='port') | map('string')
+         | select('equalto', ssh_port | string) | list }}
+  tags: [firewall]
 
 - name: "Firewall | Install ufw and at"
   ansible.builtin.apt:
@@ -83,14 +101,6 @@
   when: ssh_old_port | int != ssh_port | int and ssh_old_port_cleanup | bool
   tags: [firewall]
 
-- name: "Firewall | Allow SSH port"
-  community.general.ufw:
-    rule: allow
-    port: "{{ ssh_port | string }}"
-    proto: tcp
-    comment: "SSH"
-  tags: [firewall]
-
 - name: "Firewall | Apply rules"
   community.general.ufw:
     rule: allow
@@ -110,6 +120,29 @@
     src: "{{ item }}"
     comment: "Trusted source"
   loop: "{{ firewall_trusted_sources | default([]) }}"
+  tags: [firewall]
+
+# This role used to allow SSH from any address (IPv4 and IPv6). firewall_rules
+# now names the sources. Inside the rollback window above.
+- name: "Firewall | Remove the rule for SSH from any address"
+  community.general.ufw:
+    rule: allow
+    port: "{{ ssh_port | string }}"
+    proto: tcp
+    delete: true
+  tags: [firewall]
+
+- name: "Firewall | Remove retired rules"
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port | string }}"
+    proto: "{{ item.proto | default('tcp') }}"
+    src: "{{ item.src }}"
+    delete: true
+  loop: "{{ firewall_retired_rules | default([]) }}"
+  loop_control:
+    label: "{{ item.comment | default(item.port) }}"
+  when: "'EDIT_BEFORE_USE' not in item.src"
   tags: [firewall]
 
 # Rules left from an earlier LAN (e.g. the home LAN before a site move).

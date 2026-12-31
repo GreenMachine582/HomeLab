@@ -4,10 +4,17 @@
 
 # List of UFW rules to apply. Each entry supports: port, proto, src, comment.
 # Passed from the playbook as: firewall_rules: "{{ ufw_rules }}"
-# bootstrap.yml and cluster.yml define the real lists.
+# group_vars/k8s.yml defines the real list. It must allow ssh_port from a real
+# source, or the role stops before changing anything.
 firewall_rules: []
 
-# SSH port to always allow (also used for the rollback-safety wait_for check).
+# Rules to delete, in the same format (src required). For a rule dropped from
+# firewall_rules whose source still has other rules:
+# firewall_prune_unmanaged_sources goes by source, so it would keep it.
+firewall_retired_rules: []
+
+# SSH port. firewall_rules must allow it, a rule for it from any address is
+# removed, and the rollback-safety wait_for check connects to it.
 # Should match ssh_port in group_vars/all/main.yml.
 ssh_port: 22
 
@@ -27,6 +34,6 @@ firewall_routed_policy: ""
 
 # Delete rules whose IPv4 source is neither a firewall_rules src nor a
 # firewall_trusted_sources entry. The role only adds rules, so without this a
-# moved node keeps allowing its old LAN. Rules from Anywhere and IPv6 rules
-# are never touched. Off by default.
+# moved node keeps allowing its old LAN. It never touches rules from Anywhere
+# or IPv6 rules. Off by default.
 firewall_prune_unmanaged_sources: false
