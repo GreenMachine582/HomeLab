@@ -101,18 +101,20 @@
     fail_msg: >-
       No IP for {{ inventory_hostname }}. Set ip_{{ inventory_hostname | replace('-', '_') }}
       in inventories/group_vars/all/overrides.yml.
+    quiet: true
 
+# The labels are printed on every run, so they leave out the tailnet name.
 - name: "Probe | Build SSH endpoint candidates"
   ansible.builtin.set_fact:
     _ssh_candidates: >-
       {{
         ([{'host': _ts_name, 'port': ssh_port | int,
-           'label': 'Tailscale ' ~ _ts_name ~ ':' ~ ssh_port}]
+           'label': 'Tailscale port ' ~ ssh_port}]
          if _ts_available else [])
         + [{'host': node_ip, 'port': ssh_port | int,
             'label': 'LAN ' ~ node_ip ~ ':' ~ ssh_port}]
         + ([{'host': _ts_name, 'port': fallback_ssh_port | int,
-             'label': 'Tailscale ' ~ _ts_name ~ ':' ~ fallback_ssh_port}]
+             'label': 'Tailscale port ' ~ fallback_ssh_port}]
            if _ts_available and _has_custom_port else [])
         + ([{'host': node_ip, 'port': fallback_ssh_port | int,
              'label': 'LAN ' ~ node_ip ~ ':' ~ fallback_ssh_port}]
@@ -130,26 +132,27 @@
     _ts_available: "{{ tailscale_tailnet | default('EDIT_BEFORE_USE') != 'EDIT_BEFORE_USE' }}"
     _has_custom_port: "{{ ssh_port | int != fallback_ssh_port | int }}"
 
-- name: "Probe | Show candidates"
-  ansible.builtin.debug:
-    msg: "Probing {{ inventory_hostname }}: {{ _ssh_candidates | map(attribute='label') | join(' → ') }}"
-
-- name: "Probe | Test TCP reachability"
+# Most endpoints are expected not to answer (the LAN from home, port 22 on a
+# hardened node), so that isn't a failure here: every item shows as ok, and
+# "Show result" below names the one used. Only a port that answered returns
+# state. Runs in check mode too, or a dry run would have no result to pick from.
+- name: "Probe | Try each SSH endpoint"
   ansible.builtin.wait_for:
     host: "{{ item.host }}"
     port: "{{ item.port }}"
     state: started
     timeout: 3
   register: _probe_tcp
-  ignore_errors: true
+  failed_when: false
   changed_when: false
+  check_mode: false
   loop: "{{ _ssh_candidates }}"
   loop_control:
     label: "{{ item.label }}"
 
 - name: "Probe | Pick the first reachable endpoint"
   ansible.builtin.set_fact:
-    _endpoint: "{{ (_probe_tcp.results | selectattr('failed', 'equalto', false) | map(attribute='item') | list + [{}]) | first }}"
+    _endpoint: "{{ (_probe_tcp.results | selectattr('state', 'defined') | map(attribute='item') | list + [{}]) | first }}"
 
 - name: "Probe | Fail if nothing reachable"
   ansible.builtin.fail:

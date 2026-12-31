@@ -7,13 +7,15 @@
 #   ansible-playbook playbooks/cluster_status.yml -e connectivity_test=true
 #   ansible-playbook playbooks/cluster_status.yml -e connectivity_test=true \
 #     -e connectivity_test_only=echo-ingress-l7
+#   ansible-playbook playbooks/cluster_status.yml -e status_ufw=true
 #   ansible-playbook playbooks/cluster_status.yml -e status_verbose=true
 #   ansible-playbook playbooks/cluster_status.yml --tags legacy
 #
 # Quiet by default: kubelet errors from the last 24h without the known
 # harmless ones, Cilium restarts from the last 24h with only their warn and
 # error lines, operator warnings only, and a UFW rule count.
-# status_verbose=true prints the full logs and the UFW table.
+# status_ufw=true prints each node's UFW table; status_verbose=true prints
+# that and the full logs.
 #
 # Per node: addresses, routes to the other nodes, UFW status; warns when a
 # node has more than one address on the LAN (it may send cluster traffic
@@ -175,10 +177,11 @@
           lan_addresses: "{{ _lan_addresses }}"
           routes: "{{ _routes.results | map(attribute='stdout') | map('regex_search', '^[^\\n]*') | list }}"
           ufw: >-
-            {{ _ufw.stdout_lines if status_verbose | default(false) | bool
+            {{ _ufw.stdout_lines
+               if status_ufw | default(false) | bool or status_verbose | default(false) | bool
                else [(_ufw.stdout_lines | first | default('ufw: no output')) ~ ', '
                      ~ (_ufw.stdout_lines | select('search', ' (ALLOW|DENY|LIMIT|REJECT) ') | list | length)
-                     ~ ' rules (status_verbose=true lists them)'] }}
+                     ~ ' rules (status_ufw=true lists them)'] }}
 
     - name: "Status | Warn about extra LAN addresses"
       ansible.builtin.debug:
