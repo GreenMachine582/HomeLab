@@ -92,7 +92,17 @@ kubectl get nodes -o wide                  # all four Ready, v1.36.5, INTERNAL-I
 ansible-playbook playbooks/cluster.yml     # re-run: no changes
 ```
 
-`cluster_status.yml` is read-only and safe any time.
+`cluster_status.yml` is read-only and safe any time. It hides known harmless log lines. To see more, or less:
+
+| Add | Effect |
+|---|---|
+| `-e status_ufw=true` | Lists each node's firewall rules |
+| `-e status_verbose=true` | Lists the firewall rules and prints the full kubelet, Cilium and Gateway logs. It's long, so use it only when chasing a fault |
+| `ANSIBLE_DISPLAY_SKIPPED_HOSTS=false` before the command | Leaves out skipped tasks. Not set in `ansible.cfg`, because Ansible then names a task only once it has a result, which hides what a long wait is doing |
+
+> [!WARNING]
+> The output holds no secrets, but it names your nodes, addresses, SSH port and software versions, and the verbose logs
+> include tailnet addresses. Remove those before posting any of it in a PR or issue: both repos are public.
 
 <details>
 <summary>What it reports</summary>
