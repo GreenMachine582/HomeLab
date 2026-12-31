@@ -1,0 +1,15 @@
+---
+# roles/backup_age/defaults/main.yml
+# age and the public keys backups are encrypted to, on the nodes that write
+# them. The private key never goes on a node: a node can write a backup but
+# not read one back. Version, checksums and backup_age_recipients are in
+# group_vars/k8s.yml.
+
+# Stable paths, so scripts don't change when age_version does.
+backup_age_bin: /usr/local/bin/age
+backup_age_recipients_file: /etc/homelab/backup-recipients.txt
+
+# On k8s_data nodes, a copy of both for homelab-cluster's pg-dump CronJob: its
+# image has no age, so it mounts this directory read-only through a PV.
+# roles/k8s_local_volumes creates it.
+backup_age_tools_dir: "{{ nvme_mount_point | default('/mnt/nvme') }}/k8s/backup-tools"

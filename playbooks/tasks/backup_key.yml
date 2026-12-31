@@ -1,0 +1,25 @@
+---
+# playbooks/tasks/backup_key.yml
+# Checks that the backup key's private half is on the controller and is one of
+# backup_age_recipients. Run on a k8s host (its group_vars hold the list).
+# Prints public keys only.
+
+- name: "Backup key | Read its public key"
+  ansible.builtin.command:
+    argv: [age-keygen, -y, "{{ backup_age_key_file }}"]
+  delegate_to: localhost
+  become: false
+  register: _backup_key
+  changed_when: false
+  check_mode: false
+  failed_when: false
+
+- name: "Backup key | It opens the backups"
+  ansible.builtin.assert:
+    that:
+      - _backup_key.rc == 0
+      - _backup_key.stdout_lines | intersect(backup_age_recipients) | length > 0
+    fail_msg: >-
+      {{ backup_age_key_file }} is missing, or isn't in backup_age_recipients
+      (group_vars/k8s.yml). See docs/K8S_CLUSTER.md "Backup encryption".
+    quiet: true

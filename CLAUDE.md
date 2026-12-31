@@ -49,7 +49,7 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
 | `node_network`, `nvme_storage`, `argon_case` | static LAN IPs, the NVMe disk, Pi cases |
 | `laptop_power`, `wake_on_lan` | laptop-01 power handling, wake-ups from the Pis |
 | `k8s_prereqs`, `containerd`, `kubeadm` | cluster prerequisites, runtime, kubeadm init/join |
-| `cilium_install`, `k8s_node_config`, `k8s_local_volumes` | first CNI install, labels/taints, local PV directories |
+| `cilium_install`, `k8s_node_config`, `k8s_local_volumes`, `backup_age` | first CNI install, labels/taints, local PV directories, backup encryption keys |
 | `etcd_backup`, `backup_drive` | etcd snapshots and restore rehearsal, the NFS backup drive on rpi-02 |
 | `k8s_client` | the controller toolchain (kubectl, cilium-cli, flux, sops, age, cloudflared) |
 

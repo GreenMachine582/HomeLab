@@ -1,10 +1,12 @@
 ---
 # roles/etcd_backup/tasks/restore_test.yml (control plane)
 # Restore rehearsal that leaves the live cluster alone: takes a fresh
-# snapshot through the real service, restores it into a scratch data dir,
+# snapshot through the real service, decrypts it on the controller (the only
+# place with the key; in memory, /dev/shm), restores it into a scratch dir,
 # runs a throwaway etcd on loopback ports 12379/12380, and checks the
 # restored data matches the cluster (kube-system exists, same node count).
 # With Secret encryption on, every restored Secret must be encrypted too.
+# The PKI archive must open and hold the cluster CA key.
 # Used by playbooks/etcd_restore_test.yml. The real restore is in
 # docs/K8S_CLUSTER.md.
 
@@ -19,7 +21,7 @@
 - name: "etcd | Find snapshots"
   ansible.builtin.find:
     paths: "{{ etcd_backup_dir }}"
-    patterns: "etcd-*.db"
+    patterns: "etcd-*.db.age"
   register: _etcd_snaps
 
 - name: "etcd | Pick the newest"
@@ -37,13 +39,84 @@
         path: "{{ _etcd_test_dir }}"
         state: absent
 
+    - name: "etcd | Scratch dir"
+      ansible.builtin.file:
+        path: "{{ _etcd_test_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: "etcd | Scratch dir on the controller, in memory"
+      ansible.builtin.tempfile:
+        path: /dev/shm
+        prefix: etcd-restore-test.
+        state: directory
+      register: _etcd_ctl_dir
+      delegate_to: localhost
+      become: false
+
+    - name: "etcd | Fetch the encrypted files"
+      ansible.builtin.fetch:
+        src: "{{ item.src }}"
+        dest: "{{ _etcd_ctl_dir.path }}/{{ item.dest }}"
+        flat: true
+      loop:
+        - { src: "{{ _etcd_snap }}", dest: etcd.db.age }
+        - { src: "{{ _etcd_snap | dirname }}/{{ _etcd_pki }}", dest: pki.tar.gz.age }
+      loop_control:
+        label: "{{ item.src | basename }}"
+      vars:
+        _etcd_pki: "{{ _etcd_snap | basename | regex_replace('^etcd-(.*)\\.db\\.age$', 'pki-\\1.tar.gz.age') }}"
+
+    - name: "etcd | Decrypt the snapshot"
+      ansible.builtin.command:
+        argv:
+          - age
+          - -d
+          - -i
+          - "{{ backup_age_key_file }}"
+          - -o
+          - "{{ _etcd_ctl_dir.path }}/etcd.db"
+          - "{{ _etcd_ctl_dir.path }}/etcd.db.age"
+      delegate_to: localhost
+      become: false
+
+    # Lists names only.
+    - name: "etcd | Open the PKI archive"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        age -d -i "{{ backup_age_key_file }}" "{{ _etcd_ctl_dir.path }}/pki.tar.gz.age" | tar -tz
+      args:
+        executable: /bin/bash
+      register: _etcd_pki_files
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: "etcd | The PKI archive has the CA keys"
+      ansible.builtin.assert:
+        that:
+          - "'pki/ca.key' in _etcd_pki_files.stdout_lines"
+          - "'pki/etcd/ca.key' in _etcd_pki_files.stdout_lines"
+        fail_msg: The PKI archive opened, but pki/ca.key or pki/etcd/ca.key isn't in it.
+        quiet: true
+
+    - name: "etcd | Send the decrypted snapshot back"
+      ansible.builtin.copy:
+        src: "{{ _etcd_ctl_dir.path }}/etcd.db"
+        dest: "{{ _etcd_test_dir }}/etcd.db"
+        owner: root
+        group: root
+        mode: "0600"
+
     - name: "etcd | Restore into a scratch data dir"
       ansible.builtin.command:
         argv:
           - etcdutl
           - snapshot
           - restore
-          - "{{ _etcd_snap }}"
+          - "{{ _etcd_test_dir }}/etcd.db"
           - --data-dir={{ _etcd_test_dir }}/data
           - --name=restore-test
           - --initial-cluster=restore-test={{ _etcd_test_peer }}
@@ -126,6 +199,14 @@
       when: _etcd_encryption.rc == 0
 
   always:
+    - name: "etcd | Remove the controller's scratch dir"
+      ansible.builtin.file:
+        path: "{{ _etcd_ctl_dir.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      when: _etcd_ctl_dir.path is defined
+
     - name: "etcd | Stop the throwaway etcd"
       ansible.builtin.systemd:
         name: "{{ _etcd_test_unit }}"

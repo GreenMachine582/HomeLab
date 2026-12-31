@@ -119,6 +119,21 @@
         name: k8s_local_volumes
       tags: [k8s, volumes]
 
+# ── Backup encryption ─────────────────────────────────────────────────────────
+# age and the public keys for the other nodes that hold backups: rpi-03 for
+# the pg-dump job, rpi-02 for backup_encrypt_old.yml. After Local volumes,
+# which creates the directory pg-dump mounts. etcd_backup does laptop-01.
+- name: "Cluster | Backup encryption"
+  hosts: k8s_data:k8s_backup
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: "Roles | Backup key"
+      ansible.builtin.include_role:
+        name: backup_age
+      tags: [k8s, backup_age]
+
 # ── etcd backups ──────────────────────────────────────────────────────────────
 # Daily snapshot timer; copy them home with etcd_fetch.yml, rehearse a
 # restore with etcd_restore_test.yml.

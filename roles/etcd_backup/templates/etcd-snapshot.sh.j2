@@ -3,8 +3,9 @@
 # Source: roles/etcd_backup/templates/etcd-snapshot.sh.j2
 #
 # Snapshots the kubeadm etcd, checks the file, archives /etc/kubernetes/pki
-# alongside it, and keeps the newest {{ etcd_backup_keep }} of each. Silent on success;
-# posts to Discord on any failure. Run by homelab-etcd-snapshot.timer.
+# alongside it, encrypts both and keeps the newest {{ etcd_backup_keep }} of each. Silent on
+# success; posts to Discord on any failure. Run by homelab-etcd-snapshot.timer.
+# This node can't decrypt them: the key is in WSL (docs/K8S_CLUSTER.md).
 {% if etcd_backup_target_enabled | bool %}
 # Then copies both to the backup drive ({{ etcd_backup_target_dir }}, NFS from
 # {{ backup_nfs_name }}) and keeps {{ etcd_backup_target_keep }} there.
@@ -15,6 +16,10 @@ HOST="{{ inventory_hostname }}"
 DIR="{{ etcd_backup_dir }}"
 KEEP={{ etcd_backup_keep }}
 PKI=/etc/kubernetes/pki
+RECIPIENTS="{{ backup_age_recipients_file }}"
+# etcdctl can only write to a file, so the readable snapshot is here until
+# it's encrypted.
+PLAIN="$DIR/.snapshot.db"
 
 # Escapes \ and " for the JSON string and replaces control characters.
 json_escape() {
@@ -33,25 +38,36 @@ notify() {
 }
 trap 'notify "❌ [etcd] Snapshot on $HOST failed at line $LINENO ($(date "+%Y-%m-%d %H:%M:%S")); see journalctl -u homelab-etcd-snapshot"' ERR
 
+# The first call clears what a power cut may have left. etcdctl writes to
+# .part itself first.
+clean_plain() { rm -f "$PLAIN" "$PLAIN.part"; }
+trap clean_plain EXIT
+clean_plain
+
 umask 077
 stamp="$(date +%Y%m%d-%H%M%S)"
-snap="$DIR/etcd-$stamp.db"
+snap="$DIR/etcd-$stamp.db.age"
+pki="$DIR/pki-$stamp.tar.gz.age"
 
 etcdctl --endpoints=https://127.0.0.1:2379 \
     --cacert="$PKI/etcd/ca.crt" \
     --cert="$PKI/etcd/healthcheck-client.crt" \
     --key="$PKI/etcd/healthcheck-client.key" \
-    snapshot save "$snap.part" > /dev/null
-mv "$snap.part" "$snap"
+    snapshot save "$PLAIN" > /dev/null
 
 # Fails on a truncated or corrupt file; prints hash, revision, keys, size.
-etcdutl snapshot status "$snap" --write-out=table
+etcdutl snapshot status "$PLAIN" --write-out=table
 
-tar -czf "$DIR/pki-$stamp.tar.gz" -C /etc/kubernetes pki
+{{ backup_age_bin }} -R "$RECIPIENTS" < "$PLAIN" > "$snap.part"
+mv "$snap.part" "$snap"
+clean_plain
 
-# prune <dir> <glob> <keep>
+tar -cz -C /etc/kubernetes pki | {{ backup_age_bin }} -R "$RECIPIENTS" > "$pki.part"
+mv "$pki.part" "$pki"
+
+# prune <dir> <glob> <keep>, counting files from before encryption too
 prune() {
-    ls -1t "$1"/$2 2>/dev/null | tail -n +$(($3 + 1)) | xargs -r rm -f --
+    { ls -1t "$1"/$2 "$1"/$2.age 2>/dev/null || true; } | tail -n +$(($3 + 1)) | xargs -r rm -f --
 }
 prune "$DIR" 'etcd-*.db' "$KEEP"
 prune "$DIR" 'pki-*.tar.gz' "$KEEP"
@@ -66,10 +82,10 @@ TARGET_KEEP={{ etcd_backup_target_keep }}
 # filling laptop-01's own disk; an unreachable server fails the cp (soft).
 ship() {
     timeout 60 mountpoint -q "$TARGET" || { echo "$TARGET isn't mounted"; return 1; }
-    for f in "etcd-$stamp.db" "pki-$stamp.tar.gz"; do
-        timeout 600 cp "$DIR/$f" "$TARGET/$f.part" && mv "$TARGET/$f.part" "$TARGET/$f" || return 1
+    for f in "$snap" "$pki"; do
+        to="$TARGET/$(basename "$f")"
+        timeout 600 cp "$f" "$to.part" && timeout 600 cmp "$f" "$to.part" && mv "$to.part" "$to" || return 1
     done
-    timeout 120 etcdutl snapshot status "$TARGET/etcd-$stamp.db" > /dev/null || return 1
     prune "$TARGET" 'etcd-*.db' "$TARGET_KEEP"
     prune "$TARGET" 'pki-*.tar.gz' "$TARGET_KEEP"
     rm -f "$TARGET"/*.part

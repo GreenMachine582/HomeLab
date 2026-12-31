@@ -1,0 +1,127 @@
+---
+# playbooks/backup_encrypt_old.yml
+#
+# One-off: encrypts the readable backups made before backups were encrypted
+# (laptop-01, rpi-03, the backup drive and this controller), then deletes the
+# readable originals. Dates are kept, so the usual pruning still applies.
+#
+#   ansible-playbook playbooks/backup_encrypt_old.yml                    # lists them
+#   ansible-playbook playbooks/backup_encrypt_old.yml -e confirm=true
+#
+# Run it only after etcd_restore_test.yml and pg_restore_test.yml have passed
+# on encrypted backups. See docs/K8S_CLUSTER.md "Backup encryption".
+
+- name: "Probe | Discover each node's SSH endpoint"
+  hosts: k8s_control_plane:k8s_data:k8s_backup
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: "Probe | Endpoint and identity (bootstrapped nodes only)"
+      ansible.builtin.include_tasks:
+        file: tasks/probe_ssh.yml
+        apply:
+          tags: [always]
+      tags: [always]
+      vars:
+        probe_allow_fresh: false
+
+# Without a key that opens them, encrypting the only copies would lose them.
+- name: "Old backups | The private key here matches"
+  hosts: k8s_control_plane
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: "Old backups | Check the backup key"
+      ansible.builtin.include_tasks: tasks/backup_key.yml
+
+- name: "Old backups | Encrypt them on the nodes"
+  hosts: k8s_control_plane:k8s_data:k8s_backup
+  become: true
+  gather_facts: false
+  # One failure stops the rest.
+  any_errors_fatal: true
+
+  vars:
+    _dirs: >-
+      {{ (['/var/backups/etcd'] if 'k8s_control_plane' in group_names else [])
+         + ([nvme_mount_point | default('/mnt/nvme') ~ '/k8s/postgres-dumps'] if 'k8s_data' in group_names else [])
+         + (['/mnt/backup/etcd', '/mnt/backup/postgres'] if 'k8s_backup' in group_names else []) }}
+
+  tasks:
+    - name: "Old backups | Find readable ones"
+      ansible.builtin.find:
+        paths: "{{ _dirs }}"
+        patterns: ["etcd-*.db", "pki-*.tar.gz", "pg_dumpall-*.sql.gz"]
+      register: _old
+
+    - name: "Old backups | Readable"
+      ansible.builtin.debug:
+        msg: "{{ _old.files | map(attribute='path') | sort | list or 'none' }}"
+
+    - name: "Old backups | Encrypt, then delete the originals"
+      ansible.builtin.script:
+        cmd: >-
+          {{ playbook_dir }}/../roles/backup_age/files/encrypt-old-backups.sh
+          /usr/local/bin/age /etc/homelab/backup-recipients.txt {{ _dirs | join(' ') }}
+        executable: /bin/bash
+      register: _encrypted
+      when:
+        - confirm | default(false) | bool
+        - _old.matched > 0
+
+    - name: "Old backups | Result"
+      ansible.builtin.debug:
+        msg: "{{ _encrypted.stdout_lines }}"
+      when: _encrypted is not skipped
+
+- name: "Old backups | Encrypt them on the controller"
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  vars:
+    _recipients: "{{ hostvars[groups['k8s_control_plane'][0]].backup_age_recipients }}"
+    _root: "{{ lookup('ansible.builtin.env', 'HOME') }}/homelab-backups"
+
+  tasks:
+    - name: "Old backups | Find readable ones"
+      ansible.builtin.find:
+        paths: ["{{ _root }}/etcd", "{{ _root }}/postgres"]
+        patterns: ["etcd-*.db", "pki-*.tar.gz", "pg_dumpall-*.sql.gz"]
+      register: _old
+
+    - name: "Old backups | Readable"
+      ansible.builtin.debug:
+        msg: "{{ _old.files | map(attribute='path') | sort | list or 'none' }}"
+
+    - name: "Old backups | Encrypt, then delete the originals"
+      when:
+        - confirm | default(false) | bool
+        - _old.matched > 0
+      block:
+        - name: "Old backups | Public keys"
+          ansible.builtin.copy:
+            dest: "{{ _root }}/backup-recipients.txt"
+            content: "{{ _recipients | join('\n') }}\n"
+            mode: "0644"
+
+        - name: "Old backups | Encrypt"
+          ansible.builtin.command:
+            argv: >-
+              {{ ['bash', playbook_dir ~ '/../roles/backup_age/files/encrypt-old-backups.sh', 'age',
+                  _root ~ '/backup-recipients.txt'] + (_old.files | map(attribute='path') | map('dirname') | unique | list) }}
+          register: _encrypted
+          changed_when: true
+
+        - name: "Old backups | Result"
+          ansible.builtin.debug:
+            msg: "{{ _encrypted.stdout_lines }}"
+
+    - name: "Old backups | Dry run"
+      ansible.builtin.debug:
+        msg: "Nothing changed. Add -e confirm=true to encrypt the files listed above."
+      when: not (confirm | default(false) | bool)

@@ -9,6 +9,12 @@
   ansible.builtin.include_tasks: tools.yml
   tags: [k8s, etcd_backup]
 
+- name: "etcd | age and the backup keys"
+  ansible.builtin.include_role:
+    name: backup_age
+    public: true   # the snapshot script needs its paths
+  tags: [k8s, etcd_backup]
+
 - name: "etcd | Backup directory"
   ansible.builtin.file:
     path: "{{ etcd_backup_dir }}"
@@ -58,7 +64,7 @@
 - name: "etcd | Find existing snapshots"
   ansible.builtin.find:
     paths: "{{ etcd_backup_dir }}"
-    patterns: "etcd-*.db"
+    patterns: "etcd-*.db.age"
   register: _etcd_existing
   tags: [k8s, etcd_backup]
 

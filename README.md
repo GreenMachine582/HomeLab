@@ -96,6 +96,7 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | `etcd_fetch.yml` | Newest etcd snapshot + PKI → `~/homelab-backups/etcd` |
 | `pg_dump_fetch.yml` | Newest Postgres dump from rpi-03 → `~/homelab-backups/postgres` |
 | `etcd_restore_test.yml` | Restore rehearsal into a throwaway etcd |
+| `backup_encrypt_old.yml` | One-off: encrypts backups made before [backup encryption](./docs/K8S_CLUSTER.md#-backup-encryption). Dry run without `-e confirm=true` |
 | `etcd_encryption.yml` | [Encrypts Secrets in etcd](./docs/K8S_CLUSTER.md#-secret-encryption) on the running cluster, and applies key changes. Dry run without `-e confirm=true` |
 | `pg_restore_test.yml` | Restore rehearsal: the newest fetched Postgres dump into a throwaway pod |
 | `alert_test.yml` | Alerting rehearsal: a crash loop and a failed `pg_dump` Job must alert in Discord `#alerts` |
@@ -187,6 +188,9 @@ HomeLab/
 | Postgres off-site | `pg_dump_fetch.yml` (weekly, and before risky changes) | `~/homelab-backups/postgres` at home |
 | Backup target | `backup_drive.yml`: etcd + PKI copied by the snapshot script, Postgres by the `pg-dump-offnode` CronJob, keeps 30 of each | rpi-02 `/mnt/backup` (USB HDD, NFS) |
 | age keys, break-glass CA | Recovery key passphrase-encrypted, working keys encrypted to it ([K8S_CLUSTER.md › Age keys](./docs/K8S_CLUSTER.md#️-age-keys)) | Two places, one off-site |
+
+Every etcd, PKI and Postgres backup is encrypted with age before it leaves its node, to a key no node has
+([K8S_CLUSTER.md › Backup encryption](./docs/K8S_CLUSTER.md#-backup-encryption)).
 
 Restore steps: [K8S_CLUSTER.md › etcd backups](./docs/K8S_CLUSTER.md#-etcd-backups). The drive:
 [K8S_CLUSTER.md › Backup drive](./docs/K8S_CLUSTER.md#️-backup-drive-m4).
