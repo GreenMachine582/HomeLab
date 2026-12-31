@@ -61,6 +61,9 @@ default. The Tailscale policy never auto-approves the /24, and the ACL grants it
 > SSH tunnels (`ssh -L`) through a node don't work. The nodes have `AllowTcpForwarding no` (`base_hardening`,
 > `ssh_allow_tcp_forwarding`), so the route is the only way in, and the console is its single on/off switch. If
 > Tailscale is down, the fallback is the RDP PC at the site.
+>
+> SSH to the Pis doesn't work over this route either: it arrives from laptop-01's address, and the nodes block SSH from
+> each other. Use their Tailscale names, or the RDP PC.
 
 ---
 
@@ -74,11 +77,12 @@ laptop-01 has no AC power-on in its BIOS (tested 14 Oct 2026). The Pis' Argon ca
 | Power cut | The Pis die at once. laptop-01 runs on its battery | 🔋 Site power lost |
 | Power back, laptop-01 still up | Nothing to do | 🔌 Site power restored |
 | Long outage | At `laptop_shutdown_battery_percent` (15%), laptop-01 shuts down cleanly, so Wake-on-LAN stays armed | 🪫 |
-| Power back after that | The Pis boot. rpi-03 sends magic packets until laptop-01 answers SSH (about 2 minutes) | ⏰ Wake, or ❌ after 10 minutes |
+| Power back after that | The Pis boot. rpi-03 sends magic packets until laptop-01 answers a ping (about 2 minutes) | ⏰ Wake, or ❌ after 10 minutes |
 
 - The site router is usually down during a cut too, so alerts arrive once its internet is back. They carry the
   time the event happened.
-- To wake it on demand from home: `ansible-playbook playbooks/wake.yml`, which polls until SSH is up.
+- To wake it on demand from home: `ansible-playbook playbooks/wake.yml`, which polls until it answers a ping. SSH follows
+  a few seconds later.
 - After a power cut, run `cluster_status.yml`. If the Pis are NotReady, check the `k8s-api` hosts line (see
   [K8S_CLUSTER.md › Troubleshooting](./K8S_CLUSTER.md#-troubleshooting)).
 

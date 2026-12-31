@@ -14,8 +14,8 @@
 # Quiet by default: kubelet errors from the last 24h without the known
 # harmless ones, Cilium restarts from the last 24h with only their warn and
 # error lines, operator warnings only, and a UFW rule count.
-# status_ufw=true prints each node's UFW table; status_verbose=true prints
-# that and the full logs.
+# status_ufw=true prints each node's UFW table and what the nodes and pods sent
+# through it; status_verbose=true prints that and the full logs.
 #
 # Per node: addresses, routes to the other nodes, UFW status; warns when a
 # node has more than one address on the LAN (it may send cluster traffic
@@ -242,6 +242,53 @@
 # cni, containerd). Pods listen in their own network namespaces, so CNPG
 # never shows up as a host listener on 5432.
 # --tags legacy runs just this check.
+    # Traffic no port rule covers, so it would stop with firewall_trust_sources
+    # false. Packet counts come from the every-port rules (since UFW last
+    # reloaded); the kernel log names the ports, but only new connections and
+    # at most 3 a minute per rule. A count with no log line is traffic that
+    # connection tracking skips, such as replies to the Cilium proxy.
+    - name: "Status | Firewall traffic from nodes and pods"
+      ansible.builtin.shell: |
+        echo "-- packets only the every-port rules let in"
+        iptables -w 5 -nvxL ufw-user-input | awk -v names="$NAMES" '
+          BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) { split(a[i], p, "="); name[p[1]] = p[2] } }
+          $3 == "ACCEPT" && NF == 9 && ($8 in name) { print name[$8] ": " $1; found = 1 }
+          END { if (!found) print "no every-port rules" }'
+        echo "-- new connections logged in the last 24h (count, sampled)"
+        journalctl -k --since "24 hours ago" --no-pager -o cat 2>/dev/null \
+          | grep -E "\[UFW (ALLOW|BLOCK)\]" \
+          | awk -v names="$NAMES" -v pods="$POD_PREFIX" '
+          BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) { split(a[i], p, "="); name[p[1]] = p[2] } }
+          {
+            src = ""; dpt = "-"; proto = "?"; out = ""
+            for (i = 1; i <= NF; i++) {
+              if ($i ~ /^SRC=/) src = substr($i, 5)
+              if ($i ~ /^DPT=/) dpt = substr($i, 5)
+              if ($i ~ /^PROTO=/) proto = substr($i, 7)
+              if ($i ~ /^OUT=./) out = substr($i, 5)
+            }
+            if (out != "") next
+            if (src in name) who = name[src]
+            else if (index(src, pods) == 1) who = "pods"
+            else next
+            if (dpt != "-" && dpt + 0 >= 32768) dpt = "high port"
+            count[($0 ~ /UFW BLOCK/ ? "blocked" : "every-port rule") ": " who " to " proto " " dpt]++
+          }
+          END { for (k in count) print count[k], k }' | sort -rn | head -25 | grep . || echo none
+      environment:
+        NAMES: >-
+          {% for h in groups['k8s'] %}{{ hostvars[h].node_ip }}={{ h }} {% endfor %}{{ k8s_pod_cidr }}=pods
+        POD_PREFIX: "{{ k8s_pod_cidr.split('.')[:2] | join('.') }}."
+      register: _ufw_traffic
+      changed_when: false
+      failed_when: false
+      when: status_ufw | default(false) | bool or status_verbose | default(false) | bool
+
+    - name: "Status | Firewall traffic report"
+      ansible.builtin.debug:
+        msg: "{{ _ufw_traffic.stdout_lines + _ufw_traffic.stderr_lines }}"
+      when: _ufw_traffic is not skipped
+
 - name: "Status | Legacy Compose leftovers"
   hosts: k8s
   become: true

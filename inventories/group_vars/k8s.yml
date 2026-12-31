@@ -155,8 +155,8 @@ ufw_rules:
   - { port: "{{ k8s_api_port }}", proto: tcp, src: "{{ tailscale_cgnat_range }}", comment: "Kubernetes API (tailnet)" }
 
 # Once open to the whole site LAN, because a node could send from a second LAN
-# address (laptop-01's Wi-Fi, now off). Only the nodes need them, and they're in
-# firewall_trusted_sources below. The firewall role deletes these.
+# address (laptop-01's Wi-Fi, now off). Only the nodes need them, and
+# firewall_node_rules below covers the ones in use. The firewall role deletes these.
 # https://docs.cilium.io/en/stable/operations/system_requirements/#firewall-rules
 firewall_retired_rules:
   - { port: 8472, proto: udp, src: "{{ lan_subnet }}", comment: "Cilium VXLAN" }
@@ -164,8 +164,38 @@ firewall_retired_rules:
   - { port: 4244, proto: tcp, src: "{{ lan_subnet }}", comment: "Hubble server" }
   - { port: 10250, proto: tcp, src: "{{ lan_subnet }}", comment: "kubelet API" }
 
-# All traffic from the other cluster nodes and from pods (kubelet, etcd,
-# Cilium VXLAN/health, NodePorts). Cilium enforces finer policy later.
+# What the other nodes and the pods need. A pod reaches its own node from its
+# pod address, but another node from its own node's address (Cilium
+# masquerades), so anything pods use is open to the nodes too.
+firewall_other_nodes: >-
+  {{ groups['k8s'] | difference([inventory_hostname]) | map('extract', hostvars, 'node_ip') | list }}
+firewall_node_rules:
+  - { port: 8472, proto: udp, src: "{{ firewall_other_nodes }}", comment: "Cilium VXLAN (nodes)" }
+  - { port: 4240, proto: tcp, src: "{{ firewall_other_nodes }}", comment: "Cilium health (nodes)" }
+  - { port: 10250, proto: tcp, src: "{{ firewall_other_nodes + [k8s_pod_cidr] }}", comment: "kubelet API (cluster)" }
+  - { port: 9100, proto: tcp, src: "{{ firewall_other_nodes + [k8s_pod_cidr] }}", comment: "node-exporter (cluster)" }
+  # The nodes reach the API through the LAN rule in ufw_rules.
+  - port: "{{ k8s_api_port }}"
+    proto: tcp
+    src: "{{ [k8s_pod_cidr] if inventory_hostname in groups['k8s_control_plane'] else [] }}"
+    comment: "Kubernetes API (pods)"
+  # The backup drive, from the nodes that write to it (roles/backup_drive).
+  - port: 2049
+    proto: tcp
+    src: >-
+      {{ (groups['k8s_control_plane'] + groups['k8s_data']) | unique | difference([inventory_hostname])
+         | map('extract', hostvars, 'node_ip') | list if inventory_hostname in groups['k8s_backup'] else [] }}
+    comment: "Backup NFS (writers)"
+
+# The LAN rule in ufw_rules would let the nodes in, and any pod with them.
+# Nothing uses SSH between nodes: Ansible connects from the controller.
+firewall_denied_rules:
+  - { port: "{{ ssh_port }}", proto: tcp, src: "{{ firewall_other_nodes }}", comment: "No SSH between nodes" }
+
+# Every port from the nodes and pods, from before the list above. Kept for now
+# and logged, to show what the list misses: cluster_status.yml -e status_ufw=true.
+# Once a day with the nightly backups shows nothing, set the switch to false.
+firewall_trust_sources: true
 firewall_trusted_sources: >-
   {{ groups['k8s'] | map('extract', hostvars, 'node_ip') | list + [k8s_pod_cidr] }}
 

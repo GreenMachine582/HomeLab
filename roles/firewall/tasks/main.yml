@@ -118,8 +118,55 @@
   community.general.ufw:
     rule: allow
     src: "{{ item }}"
+    log: true
     comment: "Trusted source"
   loop: "{{ firewall_trusted_sources | default([]) }}"
+  when: firewall_trust_sources | bool
+  tags: [firewall]
+
+# Inserted at the top, so only traffic they miss reaches the every-port rules
+# above, which log it (cluster_status.yml -e status_ufw=true reports it). UFW
+# skips an insert when the rule exists, so a re-run keeps the order.
+- name: "Firewall | Allow the ports cluster sources use"
+  community.general.ufw:
+    rule: allow
+    insert: 1
+    port: "{{ item.0.port | string }}"
+    proto: "{{ item.0.proto | default('tcp') }}"
+    src: "{{ item.1 }}"
+    comment: "{{ item.0.comment | default('') }}"
+  loop: "{{ firewall_node_rules | default([]) | subelements('src') }}"
+  loop_control:
+    label: "{{ item.0.comment | default(item.0.port) }} from {{ item.1 }}"
+  tags: [firewall]
+
+# Last to be inserted, so they end up above every allow: UFW uses the first
+# rule that matches.
+- name: "Firewall | Block ports from cluster sources"
+  community.general.ufw:
+    rule: deny
+    insert: 1
+    port: "{{ item.0.port | string }}"
+    proto: "{{ item.0.proto | default('tcp') }}"
+    src: "{{ item.1 }}"
+    log: true
+    comment: "{{ item.0.comment | default('') }}"
+  loop: "{{ firewall_denied_rules | default([]) | subelements('src') }}"
+  loop_control:
+    label: "{{ item.0.comment | default(item.0.port) }} from {{ item.1 }}"
+  tags: [firewall]
+
+# With and without log: UFW only deletes a rule whose log setting matches.
+- name: "Firewall | Remove the every-port rules for trusted sources"
+  community.general.ufw:
+    rule: allow
+    src: "{{ item.0 }}"
+    log: "{{ item.1 }}"
+    delete: true
+  loop: "{{ firewall_trusted_sources | default([]) | product([true, false]) | list }}"
+  loop_control:
+    label: "{{ item.0 }}{{ ' (log)' if item.1 else '' }}"
+  when: not (firewall_trust_sources | bool)
   tags: [firewall]
 
 # This role used to allow SSH from any address (IPv4 and IPv6). firewall_rules
@@ -166,7 +213,9 @@
   environment:
     MANAGED: >-
       {{ (firewall_rules | default([]) | map(attribute='src', default='any') | list
-          + firewall_trusted_sources | default([])) | join(' ') }}
+          + firewall_trusted_sources | default([])
+          + (firewall_node_rules | default([]) + firewall_denied_rules | default([]))
+            | map(attribute='src') | flatten) | join(' ') }}
     DRY: "{{ '1' if ansible_check_mode else '' }}"
   register: _ufw_pruned
   changed_when: "'removed:' in _ufw_pruned.stdout"
