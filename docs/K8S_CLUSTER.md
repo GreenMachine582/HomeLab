@@ -69,8 +69,8 @@ The plays, in order:
    - on the Pi, `cgroup_enable=memory` plus a reboot if the memory cgroup is off;
    - containerd; kubelet/kubeadm/kubectl pinned and held, kubelet pinned to `node_ip`; both start only after
      `time-sync.target`, so a Pi never starts pods on a stale clock; crictl (`cri-tools`) configured for containerd;
-   - UFW: allows SSH and 6443 from the LAN and the tailnet, but no SSH between nodes; trusts other traffic from the nodes
-     and the pod network ([Firewall between nodes](#-firewall-between-nodes)); routed policy `allow`.
+   - UFW: allows SSH and 6443 from the LAN and the tailnet, but no SSH between nodes; the nodes and pods reach only
+     the ports they need ([Firewall between nodes](#-firewall-between-nodes)); routed policy `allow`.
 3. **laptop-01**: `kubeadm init` without kube-proxy, then the admin kubeconfig copied to
    `/home/homelab/.kube/config` and fetched to WSL as `~/.kube/homelab.conf`. Then Cilium, waiting until it's healthy.
 4. **Workers**: `kubeadm join` via `k8s-api` with a 30-minute token.
@@ -487,9 +487,9 @@ TOSHIBA 1 TB HDD) into the backup target from decision 18:
 | Postgres | homelab-cluster's `pg-dump-offnode` CronJob copies the newest dump to `/mnt/backup/postgres` through an NFS PV, and keeps 30 |
 
 > [!IMPORTANT]
-> The drive holds every Secret, the cluster CA keys and every password hash, all [encrypted](#-backup-encryption). That's also why the exports name single IPs.
-> The other nodes are firewall-trusted, so it's the exports that keep rpi-01 out, and UFW keeps out everything that
-> isn't a node.
+> The drive holds every Secret, the cluster CA keys and every password hash, all [encrypted](#-backup-encryption).
+> The exports still name single IPs, and UFW lets in only the nodes that write backups (`firewall_node_rules` in
+> `group_vars/k8s.yml`), so a new writer needs adding to both.
 
 **First run:**
 
@@ -539,26 +539,31 @@ changes nothing.
 
 ## 🧱 Firewall between nodes
 
-`firewall_node_rules` in `group_vars/k8s.yml` lists the ports the nodes and pods need. SSH between nodes is blocked.
-Until the list is proven, everything else from them is still let in by the older every-port rules, and logged
-(`firewall_trust_sources: true`).
+`firewall_node_rules` in `group_vars/k8s.yml` lists the ports the nodes and pods may reach on a node. Everything else
+from them is blocked, including SSH. Traffic between pods isn't affected: network policies in homelab-cluster cover that.
 
 ```bash
 ansible-playbook playbooks/cluster_status.yml -e status_ufw=true     # see "Firewall traffic report"
 ```
 
-- **`packets only the every-port rules let in`** should stay near 0. The count restarts when UFW reloads.
-- **`every-port rule: rpi-03 to TCP 1234`** is a port missing from the list. Add it, or decide it should be blocked.
+- **`blocked: rpi-03 to TCP 1234`** is a port that isn't on the list. If something needs it, add it to
+  `firewall_node_rules`. The name is the node the traffic came from, which may be a pod running there.
 - **`blocked: … to TCP <ssh_port>`** means something on that node, or a pod there, tried SSH. Nothing should.
-- **Packets with no log line** are replies that connection tracking skips, such as to the Gateway's proxy.
+- **A few `blocked: … to UDP 8472`** at the time the firewall playbook ran are normal: UFW drops a few packets while it
+  reloads its rules. At any other time, look into it.
+- The log keeps at most 3 lines a minute per rule, so the counts are low.
 
-If blocking something breaks the cluster, this lets everything but SSH through again:
+If blocking something breaks the cluster, this lets everything but SSH through again until the next normal run:
 
 ```bash
 ansible-playbook playbooks/cluster.yml --tags firewall -e firewall_trust_sources=true
 ```
 
-`cilium connectivity test` reaches other ports on the nodes, so its traffic shows up here too.
+The report then also counts the packets those every-port rules let in, and names the ports as `every-port rule: …`.
+Packets with no log line are replies that connection tracking skips, such as to the Gateway's proxy.
+
+`cilium connectivity test` reaches other ports on the nodes, so some of its tests may fail, and its
+traffic shows up here.
 
 ---
 
@@ -580,8 +585,8 @@ ansible-playbook playbooks/cluster.yml --tags firewall -e firewall_trust_sources
   `/etc/cloud/templates/hosts.debian.tmpl` as well, so it survives. If it's missing, run
   `cluster.yml --tags prereqs --limit 'rpi-*'`. This happened after the 18 Oct 2026 site power cut. Flux's
   controllers were on a Pi, so Flux stopped too.
-- **A node stays NotReady**: check `cilium status`. Check that UFW lists the other nodes and `10.244.0.0/16` as
-  trusted (`sudo ufw status numbered`), and that `ufw status verbose` shows `allow (routed)`.
+- **A node stays NotReady**: check `cilium status`. Check that UFW allows 8472/udp, 4240 and 10250 from the
+  other nodes (`sudo ufw status numbered`), and that `ufw status verbose` shows `allow (routed)`.
 - **A node's IP changed** (DHCP reservations are still deferred): update `overrides.yml` and re-run `cluster.yml` for
   `/etc/hosts` and kubelet. If it was laptop-01, that re-run also upgrades Cilium with the new `k8sServiceHost`. The
   API certificate includes the old IP but also `k8s-api`, so clients keep working by name.
