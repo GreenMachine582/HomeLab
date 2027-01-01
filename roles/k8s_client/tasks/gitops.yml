@@ -31,10 +31,11 @@
     - "/opt/cloudflared/v{{ cloudflared_version }}"
   tags: [client, flux, sops, age, cloudflared]
 
+# Pinned sums, as for sops and age below (group_vars/k8s.yml says why).
 - name: "Client | Download flux {{ flux_version }}"
   ansible.builtin.get_url:
     url: "https://github.com/fluxcd/flux2/releases/download/v{{ flux_version }}/flux_{{ flux_version }}_linux_{{ _gitops_arch }}.tar.gz"
-    checksum: "sha256:https://github.com/fluxcd/flux2/releases/download/v{{ flux_version }}/flux_{{ flux_version }}_checksums.txt"
+    checksum: "sha256:{{ flux_sha256[_gitops_arch] }}"
     dest: "/opt/flux/v{{ flux_version }}/flux_{{ flux_version }}_linux_{{ _gitops_arch }}.tar.gz"
     mode: "0644"
   tags: [client, flux]

@@ -45,7 +45,9 @@
     # IP once the cluster is remote (k8s_api_client_ip in overrides.yml).
     k8s_control_plane_ip: "{{ k8s_api_client_ip | default(hostvars[_cp]['node_ip']) }}"
     cilium_cli_version: "{{ hostvars[_cp]['cilium_cli_version'] }}"
+    cilium_cli_sha256: "{{ hostvars[_cp]['cilium_cli_sha256'] }}"
     flux_version: "{{ hostvars[_cp]['flux_version'] }}"
+    flux_sha256: "{{ hostvars[_cp]['flux_sha256'] }}"
     sops_version: "{{ hostvars[_cp]['sops_version'] }}"
     sops_sha256: "{{ hostvars[_cp]['sops_sha256'] }}"
     age_version: "{{ hostvars[_cp]['age_version'] }}"
