@@ -4,7 +4,8 @@
 # Copies the newest Postgres dump from the data node to the controller
 # (~/homelab-backups/postgres), keeping the newest 7 there. The site's other
 # copy is on the backup drive (homelab-cluster's pg-dump-offnode CronJob);
-# this one is off-site.
+# this one is off-site. Dumps are encrypted where they're made, and stay
+# encrypted here (docs/K8S_CLUSTER.md "Backup encryption").
 #
 #   ansible-playbook playbooks/pg_dump_fetch.yml
 #
@@ -43,7 +44,7 @@
     - name: "Postgres | Find dumps"
       ansible.builtin.find:
         paths: "{{ pg_dump_dir }}"
-        patterns: "pg_dumpall-*.sql.gz"
+        patterns: ["pg_dumpall-*.sql.gz.age", "pg_dumpall-*.sql.gz"]
       register: _pg_dumps
 
     - name: "Postgres | Fail if there are none"
@@ -74,12 +75,12 @@
     - name: "Postgres | Find the controller's copies"
       ansible.builtin.find:
         paths: "{{ pg_dump_controller_dir }}"
-        patterns: "pg_dumpall-*.sql.gz"
+        patterns: ["pg_dumpall-*.sql.gz.age", "pg_dumpall-*.sql.gz"]
       register: _pg_local
       delegate_to: localhost
       become: false
 
-    # Every password hash is in there.
+    # Every password hash is in there, and older ones may not be encrypted.
     - name: "Postgres | Restrict the controller's copies"
       ansible.builtin.file:
         path: "{{ item.path }}"

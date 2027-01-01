@@ -190,7 +190,7 @@
     - name: "Verify | Files from the last 15 minutes"
       ansible.builtin.find:
         paths: /mnt/backup/etcd
-        patterns: ["etcd-*.db", "pki-*.tar.gz"]
+        patterns: ["etcd-*.db.age", "pki-*.tar.gz.age"]
         age: -15m
       register: _bv_files
 
@@ -201,7 +201,7 @@
     - name: "Verify | A new snapshot and PKI archive landed"
       ansible.builtin.assert:
         that:
-          - _bv_files.files | map(attribute='path') | select('search', '/etcd-[^/]*[.]db$') | list | length > 0
-          - _bv_files.files | map(attribute='path') | select('search', '/pki-[^/]*[.]tar[.]gz$') | list | length > 0
-        fail_msg: No etcd-*.db and pki-*.tar.gz newer than 15 minutes in /mnt/backup/etcd.
+          - _bv_files.files | map(attribute='path') | select('search', '/etcd-[^/]*[.]db[.]age$') | list | length > 0
+          - _bv_files.files | map(attribute='path') | select('search', '/pki-[^/]*[.]tar[.]gz[.]age$') | list | length > 0
+        fail_msg: No etcd-*.db.age and pki-*.tar.gz.age newer than 15 minutes in /mnt/backup/etcd.
         quiet: true

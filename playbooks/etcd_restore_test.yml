@@ -2,8 +2,8 @@
 # playbooks/etcd_restore_test.yml
 #
 # Restore rehearsal (M2 exit): takes a fresh snapshot through the timer's
-# service, restores it into a scratch dir on the control plane, starts a
-# throwaway etcd on loopback, and checks kube-system and every node are in
+# service, decrypts it here (backup_age_key_file), restores it into a scratch
+# dir on the control plane, starts a throwaway etcd on loopback, and checks kube-system and every node are in
 # the restored data. The live etcd and cluster aren't touched.
 #
 #   ansible-playbook playbooks/etcd_restore_test.yml
@@ -33,6 +33,9 @@
   gather_facts: true
 
   tasks:
+    - name: "etcd | Check the backup key"
+      ansible.builtin.include_tasks: tasks/backup_key.yml
+
     - name: "Roles | etcd restore test"
       ansible.builtin.include_role:
         name: etcd_backup

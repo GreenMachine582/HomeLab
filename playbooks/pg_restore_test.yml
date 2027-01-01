@@ -4,8 +4,9 @@
 # Restore rehearsal (M5 exit): loads the newest dump fetched home
 # (~/homelab-backups/postgres, from pg_dump_fetch.yml) into a throwaway
 # Postgres pod, and checks it has the live cluster's databases and
-# Authentik's users. The live database isn't touched. Runs on the
-# controller (WSL):
+# Authentik's users. The live database isn't touched. The dump is decrypted
+# straight into the pod, never to a file. Runs on the controller (WSL), which
+# has the key (backup_age_key_file):
 #
 #   ansible-playbook playbooks/pg_dump_fetch.yml      # first, for a fresh dump
 #   ansible-playbook playbooks/pg_restore_test.yml
@@ -28,6 +29,11 @@
     _expected_errors:
       - current user cannot be dropped
       - role "postgres" already exists
+    _key_file: "{{ hostvars[groups['k8s_control_plane'][0]].backup_age_key_file }}"
+    # Prints the dump's SQL. Dumps from before encryption have no .age.
+    _read_dump: >-
+      {{ "age -d -i '" ~ _key_file ~ "' '" ~ _dump ~ "' | zcat" if _dump.endswith('.age')
+         else "zcat '" ~ _dump ~ "'" }}
     _psql: kubectl -n {{ _ns }} exec postgres -- psql -U postgres -X -At
 
   environment:
@@ -37,7 +43,7 @@
     - name: "Postgres | Find fetched dumps"
       ansible.builtin.find:
         paths: "{{ _dump_dir }}"
-        patterns: "pg_dumpall-*.sql.gz"
+        patterns: ["pg_dumpall-*.sql.gz.age", "pg_dumpall-*.sql.gz"]
       register: _dumps
 
     - name: "Postgres | Fail if there are none"
@@ -48,6 +54,16 @@
     - name: "Postgres | Pick the newest"
       ansible.builtin.set_fact:
         _dump: "{{ (_dumps.files | sort(attribute='mtime') | last).path }}"
+
+    # The load below ignores psql's exit code, so a dump that doesn't decrypt or
+    # is cut short is caught here.
+    - name: "Postgres | The dump opens and is complete"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        {{ _read_dump }} | tail -n 20 | grep -q 'PostgreSQL database cluster dump complete'
+      args:
+        executable: /bin/bash
+      changed_when: false
 
     - name: "Postgres | Read the live image and databases"
       ansible.builtin.command: "{{ item }}"
@@ -130,7 +146,7 @@
         - name: "Postgres | Load the dump"
           ansible.builtin.shell: |
             set -euo pipefail
-            zcat "{{ _dump }}" | kubectl -n {{ _ns }} exec -i postgres -- psql -U postgres -X -q 2>&1 >/dev/null \
+            {{ _read_dump }} | kubectl -n {{ _ns }} exec -i postgres -- psql -U postgres -X -q 2>&1 >/dev/null \
               | grep '^ERROR' || true
           args:
             executable: /bin/bash

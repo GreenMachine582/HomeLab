@@ -11,3 +11,4 @@ k8s_local_volumes:
   - { name: postgres-dumps, owner: 999, group: 999, mode: "0750" }  # pg_dump CronJob, same image
   - { name: prometheus, owner: 1000, group: 2000, mode: "0750" }    # kube-prometheus-stack defaults
   - { name: grafana, owner: 472, group: 472, mode: "0750" }         # grafana chart defaults
+  - { name: backup-tools, owner: 0, group: 0, mode: "0755" }        # age for pg-dump, filled by roles/backup_age

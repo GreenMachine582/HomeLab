@@ -24,7 +24,7 @@ Runs from **WSL on the main PC**, in `~/homelab`, like the bootstrap.
 | API endpoint      | `k8s-api:6443` (every node's `/etc/hosts` → control plane `node_ip`)   | `roles/k8s_prereqs`       |
 | Control plane     | `laptop-01`, keeps its `NoSchedule` taint                              | `inventories/k8s.yml`     |
 | Workers           | `rpi-03`, labelled `homelab/role=data`, `homelab/storage=nvme`; `rpi-01`, `rpi-02` (Pi 4, no Envoy: `homelab/l7-proxy=unsupported`) | `roles/k8s_node_config`   |
-| Local volumes     | `/mnt/nvme/k8s/<name>` on rpi-03 for the `local-nvme` PVs: `postgres`, `postgres-dumps`, `prometheus`, `grafana`, owned by the uid each image runs as | `roles/k8s_local_volumes` |
+| Local volumes     | `/mnt/nvme/k8s/<name>` on rpi-03 for the `local-nvme` PVs: `postgres`, `postgres-dumps`, `prometheus`, `grafana`, `backup-tools`, owned by the uid each image runs as | `roles/k8s_local_volumes` |
 
 Why these versions: 1.37 is out, but Cilium 1.20 is only tested on Kubernetes 1.33–1.36. Debian 13 ships containerd
 1.7, and Kubernetes 1.36 needs 2.x. Bumping any of them is a PR that edits `group_vars/k8s.yml`.
@@ -252,8 +252,9 @@ None of them goes in git. HomeLab's own `secrets.sops.yaml` uses the same keys, 
 
 - `flux.agekey` holds only Flux's keys, because `flux_bootstrap.yml` uploads the whole file. The play stops if it holds
   anything other than `flux_age_recipients`.
-- **Backups:** the recovery key, plus a copy of `keys.txt` and `flux.agekey` encrypted to the recovery key, sit in two
-  places, one off-site (a cloud folder and a USB stick). Make a new encrypted copy whenever either file changes.
+- **Backups:** the recovery key, plus a copy of `keys.txt`, `flux.agekey` and `backup.agekey`
+  ([backup encryption](#-backup-encryption)) encrypted to the recovery key, sit in two places, one off-site (a cloud
+  folder and a USB stick). Make a new encrypted copy whenever one of those files changes.
 - The original classical key (X25519, `age19k96…`) was retired on 26 Dec 2026, when everything moved to these keys.
   Its old ciphertext is still in git history, which is why the secret values themselves get replaced as well.
 
@@ -361,9 +362,9 @@ One change per PR and apply. Give each new key a new name, and never change the 
 - `etcdctl`/`etcdutl` come from the etcd release that matches kubeadm's etcd image (read from
   `/etc/kubernetes/manifests/etcd.yaml`), so they upgrade with the cluster.
 - `homelab-etcd-snapshot.timer` runs `/usr/local/sbin/etcd-snapshot.sh` daily at 03:30 (plus up to 15 minutes, and it
-  catches up after downtime). The script saves `etcd-<stamp>.db`, checks it with `etcdutl snapshot status`, and
-  archives `/etc/kubernetes/pki` as `pki-<stamp>.tar.gz` next to it. It keeps 7 of each in `/var/backups/etcd`
-  (root-only: these files hold every Secret and the CA keys). It posts to Discord only when it fails.
+  catches up after downtime). The script takes a snapshot, checks it with `etcdutl snapshot status`, and saves it
+  [encrypted](#-backup-encryption) as `etcd-<stamp>.db.age`, with `/etc/kubernetes/pki` as `pki-<stamp>.tar.gz.age`
+  next to it. It keeps 7 of each in `/var/backups/etcd` (root-only). It posts to Discord only when it fails.
 - The first run of the role takes a snapshot right away.
 
 ```bash
@@ -372,8 +373,8 @@ ansible-playbook playbooks/etcd_fetch.yml                    # newest snapshot +
 ansible-playbook playbooks/etcd_restore_test.yml             # restore rehearsal
 ```
 
-**Restore rehearsal** (`etcd_restore_test.yml`, the M2 exit): it takes a fresh snapshot through the service, restores
-it into `/var/tmp/etcd-restore-test`, and starts a throwaway etcd on `127.0.0.1:12379`. It then checks that
+**Restore rehearsal** (`etcd_restore_test.yml`, the M2 exit): it takes a fresh snapshot through the service, decrypts
+it in WSL's memory, checks that the PKI archive opens and has the CA keys, and restores the snapshot into `/var/tmp/etcd-restore-test`, and starts a throwaway etcd on `127.0.0.1:12379`. It then checks that
 `kube-system` and the same nodes as the live cluster are in the restored data, that every restored Secret is
 encrypted when [encryption](#-secret-encryption) is on, and cleans up. The live etcd isn't
 touched. Run it after Kubernetes or etcd upgrades too.
@@ -394,7 +395,7 @@ ansible-playbook playbooks/alert_test.yml         # alerting rehearsal (M5 exit)
 ```
 
 **Restore rehearsal** (`pg_restore_test.yml`): it loads the newest fetched dump, the off-node copy, into a throwaway
-pod in a `restore-test` namespace, using the live StatefulSet's image. It checks that the restored database list
+pod in a `restore-test` namespace, using the live StatefulSet's image. It decrypts the dump straight into the pod. It checks that the restored database list
 matches the live one and that Authentik has users, then deletes the namespace. The live database isn't touched. Run
 it after Postgres upgrades too.
 
@@ -410,20 +411,51 @@ kube-prometheus-stack or Alertmanager changes. `-e alert_test_keep=true` skips t
 
 The real restore steps are in homelab-cluster `docs/M5_WORKLOADS.md` › Postgres runbook.
 
+### 🔏 Backup encryption
+
+Every etcd snapshot, PKI archive and Postgres dump is encrypted with age on the node that makes it. The nodes have only
+the public keys (`backup_age_recipients` in `group_vars/k8s.yml`), so they can't read a backup, not even their own.
+
+| Private key | Where it lives |
+|---|---|
+| **Backup** | `~/.config/sops/age/backup.agekey` in WSL (`backup_age_key_file`), and an encrypted copy with the other [age keys](#️-age-keys) |
+| **Recovery** | Offline only. It opens every backup too, if WSL is lost |
+
+`roles/backup_age` installs age and the public keys on laptop-01, rpi-02 and rpi-03. The `pg-dump` CronJob mounts them
+from `/mnt/nvme/k8s/backup-tools`, so **run this before homelab-cluster needs a change there**:
+
+```bash
+ansible-playbook playbooks/cluster.yml --tags volumes,backup_age,etcd_backup
+```
+
+**Decrypt one by hand** in WSL, and delete the result when you're done:
+
+```bash
+age -d -i ~/.config/sops/age/backup.agekey -o etcd-<stamp>.db etcd-<stamp>.db.age
+```
+
+> [!IMPORTANT]
+> A node can't tell whether a backup really decrypts. Only the two restore rehearsals prove it, so run both after
+> changing a key or upgrading age.
+
+**Changing the backup key:** put the new public key first in `backup_age_recipients` and run the command above. Keep the
+old private key until every backup made with it has been pruned (30 days on the drive).
+
 ### 🚨 Real restore (disaster only)
 
 <details>
 <summary>Steps</summary>
 
 Single control plane, so a restore puts the whole cluster back to the snapshot's moment; anything created since is
-lost. On laptop-01, as root:
+lost. In WSL, [decrypt](#-backup-encryption) `etcd-<stamp>.db.age`, and `pki-<stamp>.tar.gz.age` if the PKI is gone, then
+`scp` the results to laptop-01. Delete the decrypted copies in both places afterwards. On laptop-01, as root:
 
 1. If the PKI is gone too (rebuilt laptop): `tar -xzf pki-<stamp>.tar.gz -C /etc/kubernetes`, from the same stamp.
 2. Stop the control plane: `mkdir /root/manifests && mv /etc/kubernetes/manifests/*.yaml /root/manifests/`, then wait
    until `crictl ps` shows no `etcd` or `kube-apiserver`.
 3. `mv /var/lib/etcd /var/lib/etcd.broken`, then:
    ```bash
-   etcdutl snapshot restore /var/backups/etcd/etcd-<stamp>.db --data-dir /var/lib/etcd \
+   etcdutl snapshot restore etcd-<stamp>.db --data-dir /var/lib/etcd \
      --name laptop-01 --initial-cluster laptop-01=https://<node_ip>:2380 \
      --initial-advertise-peer-urls https://<node_ip>:2380
    ```
@@ -452,13 +484,13 @@ TOSHIBA 1 TB HDD) into the backup target from decision 18:
 | Drive | ext4 labelled `homelab-backup`, mounted by UUID at `/mnt/backup` with `nofail`: rpi-02 boots and stays a worker without it |
 | NFS | NFSv4 only (2049/tcp). One directory per writer, each exported to that node's IP only, `all_squash` to the `homelab-backup` user |
 | Name | `homelab-backup` in every node's `/etc/hosts` (like `k8s-api`), so moving the drive is an Ansible re-run |
-| etcd | laptop-01 automounts `homelab-backup:/mnt/backup/etcd` at `/mnt/backup`. The snapshot script copies each snapshot and PKI archive there, checks the copy and keeps 30 |
+| etcd | laptop-01 automounts `homelab-backup:/mnt/backup/etcd` at `/mnt/backup`. The snapshot script copies each encrypted snapshot and PKI archive there, compares the copy and keeps 30 |
 | Postgres | homelab-cluster's `pg-dump-offnode` CronJob copies the newest dump to `/mnt/backup/postgres` through an NFS PV, and keeps 30 |
 
 > [!IMPORTANT]
-> The drive holds every Secret, the cluster CA keys and every password hash. That's why the exports name single IPs.
-> UFW lets in only the nodes that write backups (`firewall_node_rules` in `group_vars/k8s.yml`), so a new writer needs
-> adding there as well as to the exports.
+> The drive holds every Secret, the cluster CA keys and every password hash, all [encrypted](#-backup-encryption).
+> The exports still name single IPs, and UFW lets in only the nodes that write backups (`firewall_node_rules` in
+> `group_vars/k8s.yml`), so a new writer needs adding to both.
 
 **First run:**
 
@@ -481,7 +513,7 @@ ansible-playbook playbooks/backup_drive.yml --tags verify
 
 It checks that rpi-02 has the drive mounted (ext4, `homelab-backup`), `nfs-server` active and exactly one export per
 writer, with `all_squash`. It then runs `homelab-etcd-snapshot` on laptop-01, checks the log says `Copied to`, and
-checks that a new `etcd-<stamp>.db` and `pki-<stamp>.tar.gz` are on the drive. Apart from that one snapshot it
+checks that a new `etcd-<stamp>.db.age` and `pki-<stamp>.tar.gz.age` are on the drive. Apart from that one snapshot it
 changes nothing.
 
 > [!TIP]
@@ -498,8 +530,8 @@ changes nothing.
   alerts on it.
 - **rpi-02 booted without the drive:** `nfs-server` has `RequiresMountsFor=/mnt/backup`, so it stays down and never
   exports the empty directories on the SD card. Plug the drive in, then `sudo mount /mnt/backup && sudo systemctl start nfs-server`.
-- **Restoring from the drive:** copy a file off with `ssh -t rpi-02 'sudo install -o admin -m 0600 /mnt/backup/etcd/etcd-<stamp>.db /tmp/'`
-  and `scp rpi-02:/tmp/etcd-<stamp>.db .` (then delete `/tmp`'s copy),
+- **Restoring from the drive:** copy a file off with `ssh -t rpi-02 'sudo install -o admin -m 0600 /mnt/backup/etcd/etcd-<stamp>.db.age /tmp/'`
+  and `scp rpi-02:/tmp/etcd-<stamp>.db.age .` (then delete `/tmp`'s copy),
   then follow [Real restore](#-real-restore-disaster-only) (etcd) or the Postgres runbook.
 
 </details>

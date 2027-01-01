@@ -2,8 +2,9 @@
 # roles/etcd_backup/defaults/main.yml
 # Daily etcd snapshot on the control plane (decision 6: keep 7).
 
-# Snapshots and PKI archives land here, root-only: both hold every Secret
-# and the cluster CA keys.
+# Snapshots and PKI archives land here, root-only and encrypted
+# (roles/backup_age): between them they hold every Secret and the cluster
+# CA keys.
 etcd_backup_dir: /var/backups/etcd
 etcd_backup_keep: 7
 

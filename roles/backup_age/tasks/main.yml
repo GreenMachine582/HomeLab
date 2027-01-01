@@ -1,0 +1,94 @@
+---
+# roles/backup_age/tasks/main.yml
+# Installs the pinned age release (as roles/k8s_client does on the
+# controller) and the backup keys' public halves.
+
+- name: "Backup key | Check the public keys"
+  ansible.builtin.assert:
+    that:
+      - backup_age_recipients | length >= 2
+      - backup_age_recipients | reject('match', '^age1pq1[0-9a-z]+$') | list | length == 0
+    fail_msg: >-
+      backup_age_recipients in group_vars/k8s.yml must be the backup key and the
+      recovery key, both post-quantum public keys (age1pq1...).
+    quiet: true
+  tags: [k8s, backup_age, etcd_backup]
+
+- name: "Backup key | Work out the architecture"
+  ansible.builtin.set_fact:
+    _backup_age_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
+  tags: [k8s, backup_age, etcd_backup]
+
+- name: "Backup key | Directories"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "/opt/age/v{{ age_version }}"
+    - "{{ backup_age_recipients_file | dirname }}"
+  tags: [k8s, backup_age, etcd_backup]
+
+- name: "Backup key | Download age {{ age_version }}"
+  ansible.builtin.get_url:
+    url: "https://github.com/FiloSottile/age/releases/download/v{{ age_version }}/age-v{{ age_version }}-linux-{{ _backup_age_arch }}.tar.gz"
+    checksum: "sha256:{{ age_sha256[_backup_age_arch] }}"
+    dest: "/opt/age/v{{ age_version }}/age-v{{ age_version }}-linux-{{ _backup_age_arch }}.tar.gz"
+    mode: "0644"
+  tags: [k8s, backup_age, etcd_backup]
+
+# Unpacks to age/{age,age-keygen,age-inspect}.
+- name: "Backup key | Unpack age"
+  ansible.builtin.unarchive:
+    src: "/opt/age/v{{ age_version }}/age-v{{ age_version }}-linux-{{ _backup_age_arch }}.tar.gz"
+    dest: "/opt/age/v{{ age_version }}"
+    remote_src: true
+    owner: root
+    group: root
+    creates: "/opt/age/v{{ age_version }}/age/age"
+  tags: [k8s, backup_age, etcd_backup]
+
+- name: "Backup key | Put age on the PATH"
+  ansible.builtin.file:
+    src: "/opt/age/v{{ age_version }}/age/age"
+    dest: "{{ backup_age_bin }}"
+    state: link
+    force: true
+  tags: [k8s, backup_age, etcd_backup]
+
+- name: "Backup key | Public keys"
+  ansible.builtin.copy:
+    dest: "{{ backup_age_recipients_file }}"
+    content: |
+      # Rendered by Ansible (roles/backup_age). Public keys only.
+      {{ backup_age_recipients | join('\n') }}
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [k8s, backup_age, etcd_backup]
+
+# copy fails if the directory is missing, so nothing lands on the SD card
+# when the NVMe isn't mounted.
+- name: "Backup key | age for the Postgres dump job"
+  ansible.builtin.copy:
+    src: "/opt/age/v{{ age_version }}/age/age"
+    dest: "{{ backup_age_tools_dir }}/age"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  when: "'k8s_data' in group_names"
+  tags: [k8s, backup_age, etcd_backup]
+
+- name: "Backup key | Public keys for the Postgres dump job"
+  ansible.builtin.copy:
+    src: "{{ backup_age_recipients_file }}"
+    dest: "{{ backup_age_tools_dir }}/backup-recipients.txt"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  when: "'k8s_data' in group_names"
+  tags: [k8s, backup_age, etcd_backup]
