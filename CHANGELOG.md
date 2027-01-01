@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.3.0](https://github.com/GreenMachine582/HomeLab/compare/v1.2.0...v1.3.0) (2027-01-01)
+
+
+### Features
+
+* **cloudflare:** manage the security rules from git ([8c2136e](https://github.com/GreenMachine582/HomeLab/commit/8c2136eff5b3074824b3a5d7bfecf11f9b846e7d))
+* **firewall:** list the ports nodes and pods use, and block node SSH ([0a666f4](https://github.com/GreenMachine582/HomeLab/commit/0a666f445ef7bbc491c502edc6c70ca299d2ba1d))
+* **firewall:** remove the every-port rules for nodes and pods ([da40a5a](https://github.com/GreenMachine582/HomeLab/commit/da40a5a077318365ac6e11f81eef880a3851cd1f))
+
+
+### Bug Fixes
+
+* **controller:** pin the flux and cilium-cli checksums ([c895bf7](https://github.com/GreenMachine582/HomeLab/commit/c895bf78c8a0b18e566dc1ff6227bfd0f4b7445b))
+* **firewall:** allow SSH only from the LAN and tailnet ([bbd15ab](https://github.com/GreenMachine582/HomeLab/commit/bbd15ab7c353c86d9aea1e02ac0a281466b4b782))
+* **notify:** keep login alerts quiet while Ansible's key is rotated ([c8bd6b4](https://github.com/GreenMachine582/HomeLab/commit/c8bd6b4f0eb7f1ccd9b13a7ff4ece6958a128132))
+* **playbooks:** quiet the SSH probe and list UFW rules on their own ([de76b5a](https://github.com/GreenMachine582/HomeLab/commit/de76b5ac4713ac276a15d739571395f63ffb271d))
+* **scripts:** say what to do when WSL can't run Windows programs ([ce546dd](https://github.com/GreenMachine582/HomeLab/commit/ce546dddce3d5d4e89a07961a387ccca9899e1e6))
+* **wake:** ping laptop-01 instead of trying SSH ([ab259b9](https://github.com/GreenMachine582/HomeLab/commit/ab259b9be04729742a480d9c085a4d009761ca1a))
+
+
+### Build
+
+* move to repo-kit 0.10.0 ([635c316](https://github.com/GreenMachine582/HomeLab/commit/635c316b34f77cb9f84a3020437ef70ce4c588e8))
+
 ## [1.2.0](https://github.com/GreenMachine582/HomeLab/compare/v1.1.0...v1.2.0) (2026-12-30)
 
 
