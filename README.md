@@ -102,6 +102,7 @@ ansible-playbook playbooks/cluster_status.yml         # 🩺 read-only health re
 | `identify_nodes.yml` | Finds and identifies freshly imaged nodes on the site LAN |
 | `rotate.yml` | Checks and rotates the SSH keys, Tailscale clients and `admin`'s sudo password, one `--tags` each. Also checks the Discord webhooks. Read-only without `-e step=` ([SECRETS_ROTATION.md](./docs/SECRETS_ROTATION.md)) |
 | `tailscale_admin.yml` | Tailscale policy (dry run by default; `-e confirm=true` applies) |
+| `cloudflare_admin.yml` | Cloudflare security rules (dry run by default; `-e confirm=true` applies) |
 | `wake.yml` | Wake-on-LAN for laptop-01, then waits for SSH |
 
 </details>
@@ -145,6 +146,7 @@ HomeLab/
     cilium_install/  k8s_node_config/  etcd_backup/     # CNI seed, labels/taints, snapshots
     k8s_client/                                         # the controller toolchain
   tailscale/policy.hujson.j2  # tailnet policy (tailscale_admin.yml)
+  cloudflare/rules.yml        # Cloudflare security rules (cloudflare_admin.yml)
   scripts/sign-breakglass.sh  # one-hour SSH certificates
   scripts/rotate-secret.sh    # change a secret: hidden prompt, test, encrypt, open the PR
   docs/K8S_*.md

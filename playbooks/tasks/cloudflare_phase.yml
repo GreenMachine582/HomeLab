@@ -1,0 +1,92 @@
+---
+# playbooks/tasks/cloudflare_phase.yml
+#
+# One list of Cloudflare rules: shows how it differs from git and, when _apply
+# is true, replaces it and reads it back. Used by cloudflare_admin.yml. Vars:
+# phase (Cloudflare's name for the list), _url (its entry point), _rules.
+
+- name: "Cloudflare admin | {{ phase }}: read the live rules"
+  ansible.builtin.uri:
+    url: "{{ _url }}"
+    headers:
+      Authorization: "Bearer {{ vault_cloudflare_rules_token }}"
+  register: _live
+  failed_when: false
+  changed_when: false
+  check_mode: false
+  no_log: true
+
+# 404: no rule of this kind was ever made.
+- name: "Cloudflare admin | {{ phase }}: the live rules were read"
+  ansible.builtin.assert:
+    that: _live.status | default(0) in [200, 404]
+    fail_msg: >-
+      Cloudflare answered HTTP {{ _live.status | default('none') }}:
+      {{ (_live.json | default({})).errors | default([], true) }}. The token needs Zone · WAF · Edit.
+    quiet: true
+
+- name: "Cloudflare admin | {{ phase }}: compare with git"
+  ansible.builtin.command:
+    argv: [python3, "{{ playbook_dir }}/../scripts/cloudflare-rules-diff.py"]
+  environment:
+    LIVE: "{{ ((_live.json.result.rules | default([], true)) if _live.status == 200 else []) | to_json }}"
+    NEW: "{{ _rules | to_json }}"
+  register: _diff
+  changed_when: false
+  check_mode: false
+
+- name: "Cloudflare admin | {{ phase }}: live → git"
+  ansible.builtin.debug:
+    msg: "{{ _diff.stdout_lines if _diff.stdout | length > 0 else 'No change.' }}"
+
+- name: "Cloudflare admin | {{ phase }}: apply"
+  when:
+    - _apply
+    - _diff.stdout | length > 0
+  block:
+    - name: "Cloudflare admin | {{ phase }}: replace the live rules"
+      ansible.builtin.uri:
+        url: "{{ _url }}"
+        method: PUT
+        headers:
+          Authorization: "Bearer {{ vault_cloudflare_rules_token }}"
+        body_format: json
+        body:
+          rules: "{{ _rules }}"
+      register: _put
+      failed_when: false
+      changed_when: _put.status | default(0) == 200
+      no_log: true
+
+    - name: "Cloudflare admin | {{ phase }}: Cloudflare accepted them"
+      ansible.builtin.assert:
+        that: _put.status | default(0) == 200
+        fail_msg: >-
+          Cloudflare refused the rules (HTTP {{ _put.status | default('none') }}):
+          {{ (_put.json | default({})).errors | default([], true) }}. This list wasn't changed.
+        quiet: true
+
+    - name: "Cloudflare admin | {{ phase }}: read them back"
+      ansible.builtin.uri:
+        url: "{{ _url }}"
+        headers:
+          Authorization: "Bearer {{ vault_cloudflare_rules_token }}"
+      register: _after
+      failed_when: false
+      changed_when: false
+      no_log: true
+
+    - name: "Cloudflare admin | {{ phase }}: compare again"
+      ansible.builtin.command:
+        argv: [python3, "{{ playbook_dir }}/../scripts/cloudflare-rules-diff.py"]
+      environment:
+        LIVE: "{{ (_after.json | default({})).result.rules | default([], true) | to_json }}"
+        NEW: "{{ _rules | to_json }}"
+      register: _left
+      changed_when: false
+
+    - name: "Cloudflare admin | {{ phase }}: live now matches git"
+      ansible.builtin.assert:
+        that: _left.stdout | length == 0
+        fail_msg: "Applied, but the live rules still differ from git: {{ _left.stdout_lines }}"
+        success_msg: "Applied: the live rules match git."

@@ -39,6 +39,7 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
 - `inventories/host_vars/<node>.yml` — per-node settings (Argon case, NVMe, Wake-on-LAN, `bootstrap_user`, ...).
 - `playbooks/tasks/probe_ssh.yml` — shared probe that finds each node's SSH endpoint (Tailscale or LAN) and identity.
 - `tailscale/policy.hujson.j2` — tailnet policy, applied by `tailscale_admin.yml` (dry run unless `-e confirm=true`).
+- `cloudflare/rules.yml` — Cloudflare security rules, applied by `cloudflare_admin.yml` the same way. Never edit them in the dashboard.
 - `callback_plugins/run_notify.py` — posts one Discord summary per playbook run.
 
 ### Roles
@@ -56,7 +57,7 @@ etcd backups), `docs/K8S_SITE.md` (the remote site) and `docs/K8S_PATCHING.md` (
 ### Secrets
 
 - `inventories/group_vars/all/secrets.sops.yaml` (SOPS + age, committed) holds the secrets Ansible reads: the admin and
-  homelab SSH public keys, the admin sudo password, the Tailscale OAuth clients and the Discord webhooks. See
+  homelab SSH public keys, the admin sudo password, the Tailscale OAuth clients, the Cloudflare rules token and the Discord webhooks. See
   `secrets.sops.yaml.example`. The variables keep their `vault_` prefix.
 - The `community.sops.sops` vars plugin (`ansible.cfg`) decrypts it with your age key,
   `~/.config/sops/age/keys.txt` in WSL. `.sops.yaml` encrypts to your key and the recovery key, not Flux's.

@@ -5,7 +5,7 @@ nodes, and a register of every secret HomeLab holds. The cluster's own secrets a
 [SECRETS.md](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/SECRETS.md).
 
 **Quick links:** [🗺️ How it works](#️-how-it-works) · [✅ Before you start](#-before-you-start) ·
-[🌐 Tailscale clients](#-tailscale-clients) · [🔑 SSH keys](#-ssh-keys) · [🆘 Break-glass key](#-break-glass-key) · [🧾 Other values](#-other-values) ·
+[🌐 Tailscale clients](#-tailscale-clients) · [☁️ Cloudflare rules token](#️-cloudflare-rules-token) · [🔑 SSH keys](#-ssh-keys) · [🆘 Break-glass key](#-break-glass-key) · [🧾 Other values](#-other-values) ·
 [🩺 If something goes wrong](#-if-something-goes-wrong) · [🚨 If it leaked](#-if-it-leaked) ·
 [🗓️ Rotation register](#️-rotation-register)
 
@@ -147,6 +147,31 @@ Nodes already on the tailnet aren't affected: the clients only mint join keys an
 
 ---
 
+## ☁️ Cloudflare rules token
+
+Only `cloudflare_admin.yml` uses it, so replacing it affects nothing that runs. cert-manager's DNS token is a different one:
+[homelab-cluster's SECRETS.md](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/SECRETS.md#️-cloudflare-api-token).
+
+1. Make the new token next to the old one: [K8S_SITE.md › One-time setup](./K8S_SITE.md#-one-time-setup), steps 1 to 3 of
+   "Cloudflare rules token".
+2. Test it and open the PR. It asks for the token, hidden, and writes nothing if a test fails:
+   ```bash
+   scripts/rotate-secret.sh write cloudflare_rules
+   ```
+   WSL can't run Windows programs? Use [these steps](#-if-wsl-cant-run-windows-programs) for this one.
+3. Merge the PR, then check it in WSL. It changes nothing:
+   ```bash
+   git pull
+   ansible-playbook playbooks/cloudflare_admin.yml
+   ```
+4. Delete the **old** token in Cloudflare.
+
+> [!NOTE]
+> The tests can't prove **write** access without changing a rule. Check the new token's permissions in Cloudflare before
+> deleting the old one.
+
+---
+
 ## 🔑 SSH keys
 
 The same steps for both. Do `ssh_admin` first: Ansible keeps its own key meanwhile.
@@ -269,6 +294,8 @@ Speed matters more than overlap.
 
 - **Tailscale client:** revoke it in the console first, then make the new one. Revoking ends its API tokens, but not
   auth keys it already made: delete any you don't recognise under **Settings → Keys**, and look for unknown machines.
+- **Cloudflare rules token:** delete it in Cloudflare first, then make a new one. Run `cloudflare_admin.yml` and look for changes
+  you didn't make.
 - **SSH key:** go through [SSH keys](#-ssh-keys) straight away and don't rehearse. For Ansible's key (passwordless
   `sudo` on every node), treat the nodes as exposed too, and check the login alerts and `journalctl -u ssh`.
 - **The controller itself:** follow [REMOTE_ACCESS.md › Response checklist](./REMOTE_ACCESS.md#response-checklist).
@@ -290,6 +317,7 @@ that dates its row is merged, so merge it even if you changed the value by hand.
 |---|---|---|---|---|
 | `vault_tailscale_oauth_client_id` / `_secret` | `roles/tailscale`, when a node joins | 30 Dec 2026 | [Tailscale clients](#-tailscale-clients) | 12 months |
 | `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | 30 Dec 2026 | [Tailscale clients](#-tailscale-clients) | 12 months |
+| `vault_cloudflare_rules_token` | `cloudflare_admin.yml` | TBD | [Cloudflare rules token](#️-cloudflare-rules-token) | 12 months |
 | `vault_admin_ssh_pubkey` | `admin` on the nodes | 30 Dec 2026 | [SSH keys](#-ssh-keys) | 12 months |
 | `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | 30 Dec 2026 | [SSH keys](#-ssh-keys) | 12 months |
 | `vault_admin_become_password` | `admin`'s sudo password on the nodes | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
