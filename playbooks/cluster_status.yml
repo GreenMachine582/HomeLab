@@ -242,8 +242,8 @@
 # cni, containerd). Pods listen in their own network namespaces, so CNPG
 # never shows up as a host listener on 5432.
 # --tags legacy runs just this check.
-    # Traffic no port rule covers, so it would stop with firewall_trust_sources
-    # false. Packet counts come from the every-port rules (since UFW last
+    # Traffic no port rule covers: blocked, or let in by the every-port rules
+    # while firewall_trust_sources is true. Packet counts come from the every-port rules (since UFW last
     # reloaded); the kernel log names the ports, but only new connections and
     # at most 3 a minute per rule. A count with no log line is traffic that
     # connection tracking skips, such as replies to the Cilium proxy.
@@ -254,8 +254,8 @@
           BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) { split(a[i], p, "="); name[p[1]] = p[2] } }
           $3 == "ACCEPT" && NF == 9 && ($8 in name) { print name[$8] ": " $1; found = 1 }
           END { if (!found) print "no every-port rules" }'
-        echo "-- new connections logged in the last 24h (count, sampled)"
-        journalctl -k --since "24 hours ago" --no-pager -o cat 2>/dev/null \
+        echo "-- new connections logged in the last 24h (count, sampled, last seen)"
+        journalctl -k --since "24 hours ago" --no-pager -o short-iso 2>/dev/null \
           | grep -E "\[UFW (ALLOW|BLOCK)\]" \
           | awk -v names="$NAMES" -v pods="$POD_PREFIX" '
           BEGIN { n = split(names, a, " "); for (i = 1; i <= n; i++) { split(a[i], p, "="); name[p[1]] = p[2] } }
@@ -272,9 +272,11 @@
             else if (index(src, pods) == 1) who = "pods"
             else next
             if (dpt != "-" && dpt + 0 >= 32768) dpt = "high port"
-            count[($0 ~ /UFW BLOCK/ ? "blocked" : "every-port rule") ": " who " to " proto " " dpt]++
+            k = ($0 ~ /UFW BLOCK/ ? "blocked" : "every-port rule") ": " who " to " proto " " dpt
+            count[k]++
+            last[k] = substr($1, 6, 5) " " substr($1, 12, 5)
           }
-          END { for (k in count) print count[k], k }' | sort -rn | head -25 | grep . || echo none
+          END { for (k in count) print count[k], k " (" last[k] ")" }' | sort -rn | head -25 | grep . || echo none
       environment:
         NAMES: >-
           {% for h in groups['k8s'] %}{{ hostvars[h].node_ip }}={{ h }} {% endfor %}{{ k8s_pod_cidr }}=pods

@@ -21,8 +21,8 @@ backup_drive_format: false
 backup_drive_user: homelab-backup
 
 # One directory per writer, each exported to that writer's node_ip only.
-# The other nodes are firewall-trusted (group_vars/k8s.yml), so this list,
-# not UFW, keeps them out; everything off the cluster is denied by UFW.
+# UFW lets in only the same writers: firewall_node_rules in group_vars/k8s.yml
+# (port 2049). Add a new writer in both places.
 backup_drive_exports:
   - dir: etcd
     client: "{{ hostvars[groups['k8s_control_plane'][0]].node_ip }}"

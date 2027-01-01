@@ -160,8 +160,8 @@ HomeLab/
 1. 🔑 **SSH:** key-only, no root login, non-standard port, `AllowTcpForwarding no`. `admin` (your key, sudo with a
    password) and `homelab` (the Ansible key, passwordless sudo).
 2. 🧱 **Firewall:** UFW default-deny inbound. SSH and the API only from the site LAN and the tailnet. The nodes
-   can't SSH to each other. Other traffic from the nodes and the pod network is still trusted, and logged where the
-   port list in `group_vars/k8s.yml` doesn't cover it. The kubelet and Cilium ports aren't open to the site LAN. Rules
+   can't SSH to each other. The nodes and the pod network reach only the ports listed in `group_vars/k8s.yml`
+   (Cilium, kubelet, node metrics, the API, backup NFS). The kubelet and Cilium ports aren't open to the site LAN. Rules
    for any other source are removed, such as the old LAN after a site move. A 5-minute auto-rollback guards against
    lockout.
 3. 🌐 **Tailscale:** nodes are tagged `tag:homelab` by admins only, can't connect to your devices, and never accept
