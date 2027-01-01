@@ -317,7 +317,7 @@ that dates its row is merged, so merge it even if you changed the value by hand.
 |---|---|---|---|---|
 | `vault_tailscale_oauth_client_id` / `_secret` | `roles/tailscale`, when a node joins | 30 Dec 2026 | [Tailscale clients](#-tailscale-clients) | 12 months |
 | `vault_tailscale_admin_oauth_client_id` / `_secret` | `tailscale_admin.yml` | 30 Dec 2026 | [Tailscale clients](#-tailscale-clients) | 12 months |
-| `vault_cloudflare_rules_token` | `cloudflare_admin.yml` | TBD | [Cloudflare rules token](#️-cloudflare-rules-token) | 12 months |
+| `vault_cloudflare_rules_token` | `cloudflare_admin.yml` | 1 Jan 2027 | [Cloudflare rules token](#️-cloudflare-rules-token) | 12 months |
 | `vault_admin_ssh_pubkey` | `admin` on the nodes | 30 Dec 2026 | [SSH keys](#-ssh-keys) | 12 months |
 | `vault_homelab_ssh_pubkey` | `homelab` on the nodes, login alerts | 30 Dec 2026 | [SSH keys](#-ssh-keys) | 12 months |
 | `vault_admin_become_password` | `admin`'s sudo password on the nodes | 30 Dec 2026 | [Other values](#-other-values) | 12 months |
