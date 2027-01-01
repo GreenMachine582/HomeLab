@@ -252,8 +252,9 @@ None of them goes in git. HomeLab's own `secrets.sops.yaml` uses the same keys, 
 
 - `flux.agekey` holds only Flux's keys, because `flux_bootstrap.yml` uploads the whole file. The play stops if it holds
   anything other than `flux_age_recipients`.
-- **Backups:** the recovery key, plus a copy of `keys.txt` and `flux.agekey` encrypted to the recovery key, sit in two
-  places, one off-site (a cloud folder and a USB stick). Make a new encrypted copy whenever either file changes.
+- **Backups:** the recovery key, plus a copy of `keys.txt`, `flux.agekey` and `backup.agekey`
+  ([backup encryption](#-backup-encryption)) encrypted to the recovery key, sit in two places, one off-site (a cloud
+  folder and a USB stick). Make a new encrypted copy whenever one of those files changes.
 - The original classical key (X25519, `age19k96…`) was retired on 26 Dec 2026, when everything moved to these keys.
   Its old ciphertext is still in git history, which is why the secret values themselves get replaced as well.
 
