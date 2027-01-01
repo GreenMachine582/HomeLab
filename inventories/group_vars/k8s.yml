@@ -92,16 +92,23 @@ backup_nfs_ip: "{{ hostvars[groups['k8s_backup'][0]].node_ip }}"
 cilium_version: "1.20.1"
 # renovate: datasource=github-releases depName=cilium/cilium-cli
 cilium_cli_version: "v0.20.3"
+# Pinned like sops_sha256 below, which says why.
+cilium_cli_sha256:
+  amd64: b987ad0d195310d3fc96553aa7bcd41d1e97b64713ecdfee3eb48dd27e1ec7d7
+  arm64: fa1bd66b407ec205e88746fc0b17590a247f255bf71bb9dfb0008b14d158f68d
 
 # GitOps (homelab-cluster, M3). flux_version must match the release whose
 # install.yaml is committed as clusters/prod/flux-system/gotk-components.yaml;
 # bumping it is a PR in both repos. The CLI and sops live on the controller.
 # renovate: datasource=github-releases depName=fluxcd/flux2 extractVersion=^v(?<version>.+)$
 flux_version: "2.10.2"
-# The sops_sha256 pins are GitHub's asset digests, not the release's own
-# checksums file, which a changed release would change too. Checked (and on a
-# Renovate PR filled in) like the age ones below; read by controller.yml and
-# scripts/bootstrap-controller.sh.
+flux_sha256:
+  amd64: bb8d4e122bbd22224ecbbd519e0ef65d74e2468410f4293ad56926d1db769544
+  arm64: 08465ab8689552fa14cf595e83ce643f2a8576eb8b01251d7d7e5604302a82c6
+# The cilium_cli, flux and sops sums are GitHub's asset digests, not the
+# release's own checksums file, which a changed release would change too.
+# Checked (and on a Renovate PR filled in) like the age ones below; read by
+# controller.yml, and sops's by scripts/bootstrap-controller.sh too.
 # renovate: datasource=github-releases depName=getsops/sops extractVersion=^v(?<version>.+)$
 sops_version: "3.13.3"
 sops_sha256:

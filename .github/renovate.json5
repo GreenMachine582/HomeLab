@@ -25,7 +25,7 @@
   prTitle: "Update {{depName}} to {{#if isPinDigest}}{{{newDigestShort}}}{{else}}{{newVersion}}{{/if}}",
   // Commits through the GitHub API, signed by GitHub: main requires signatures.
   platformCommit: "enabled",
-  // gth-pr-bot's commits (the cloudflared checksums, update-prs' base merges)
+  // gth-pr-bot's commits (the pinned checksums, update-prs' base merges)
   // don't count as someone else editing the branch, so Renovate keeps
   // rebasing and updating its PR instead of marking it "PR Edited (Blocked)".
   gitIgnoredAuthors: ["355244076+gth-pr-bot[bot]@users.noreply.github.com"],
@@ -64,6 +64,14 @@
       automerge: false,
       prBodyNotes: [
         "Regenerate `clusters/prod/flux-system/gotk-components.yaml` in homelab-cluster with `flux install --export` at this version, in a matching PR.",
+        "`cloudflared-sums` fails first; `cloudflared sums commit` then adds the checksum commit to this PR (as gth-pr-bot), and the checks run again on it.",
+      ],
+    },
+    {
+      description: "cilium_cli_sha256 is filled in the same way as cloudflared_sha256 below",
+      matchDepNames: ["cilium/cilium-cli"],
+      prBodyNotes: [
+        "`cloudflared-sums` fails first; `cloudflared sums commit` then adds the checksum commit to this PR (as gth-pr-bot), and the checks run again on it.",
       ],
     },
     {

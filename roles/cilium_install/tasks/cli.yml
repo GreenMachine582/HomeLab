@@ -1,7 +1,8 @@
 ---
 # roles/cilium_install/tasks/cli.yml
-# cilium-cli, checksum-verified, versioned under /opt/cilium-cli. Shared by
-# the control plane (main.yml) and the controller (roles/k8s_client).
+# cilium-cli, checked against the sums in group_vars/k8s.yml, versioned under
+# /opt/cilium-cli. Shared by the control plane (main.yml) and the controller
+# (roles/k8s_client).
 
 - name: "Cilium | Work out the CLI architecture"
   ansible.builtin.set_fact:
@@ -20,7 +21,7 @@
 - name: "Cilium | Download cilium-cli {{ cilium_cli_version }}"
   ansible.builtin.get_url:
     url: "https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-{{ _cilium_cli_arch }}.tar.gz"
-    checksum: "sha256:https://github.com/cilium/cilium-cli/releases/download/{{ cilium_cli_version }}/cilium-linux-{{ _cilium_cli_arch }}.tar.gz.sha256sum"
+    checksum: "sha256:{{ cilium_cli_sha256[_cilium_cli_arch] }}"
     dest: "/opt/cilium-cli/{{ cilium_cli_version }}/cilium-linux-{{ _cilium_cli_arch }}.tar.gz"
     mode: "0644"
   tags: [k8s, cilium]

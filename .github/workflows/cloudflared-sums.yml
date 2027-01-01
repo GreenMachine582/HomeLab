@@ -1,10 +1,10 @@
 name: cloudflared sums
 
-# cloudflared_sha256, age_sha256 and sops_sha256 in group_vars/k8s.yml are
-# pinned by hand (cloudflared and age publish no checksums file; sops's file
-# comes from the release it would be checking), and a version bump without the
-# sums breaks controller.yml (#29). This checks the sums against GitHub's asset
-# digests for each version on every PR.
+# The _sha256 sums in group_vars/k8s.yml (cloudflared, age, sops, flux and
+# cilium_cli) are pinned by hand: cloudflared and age publish no checksums
+# file, and the others' files come from the release they would be checking. A
+# version bump without the sums breaks controller.yml (#29). This checks the
+# sums against GitHub's asset digests for each version on every PR.
 # Required status check on the main ruleset ([checks].required in
 # .repo-kit.toml): cloudflared-sums. The names stay cloudflared's, so that
 # check and cloudflared-sums-commit.yml keep matching.
@@ -32,7 +32,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
-      - name: Check cloudflared_sha256, age_sha256 and sops_sha256
+      - name: Check the pinned sums
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref }}
@@ -41,10 +41,10 @@ jobs:
           f=inventories/group_vars/k8s.yml
           bad=0
           # Per tool: its repo, release tag and asset name; VER is the version,
-          # ARCH amd64 or arm64.
+          # ARCH amd64 or arm64. cilium_cli_version has its own v.
           while read -r tool repo tag asset; do
             v=$(sed -n "s/^${tool}_version: \"\(.*\)\"$/\1/p" "$f")
-            [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected ${tool}_version: $v"; exit 1; }
+            [[ $v =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected ${tool}_version: $v"; exit 1; }
             digest() {
               local name=${asset//VER/$v}
               gh api "repos/$repo/releases/tags/${tag//VER/$v}" \
@@ -67,6 +67,8 @@ jobs:
           cloudflared cloudflare/cloudflared VER cloudflared-linux-ARCH
           age FiloSottile/age vVER age-vVER-linux-ARCH.tar.gz
           sops getsops/sops vVER sops-vVER.linux.ARCH
+          flux fluxcd/flux2 vVER flux_VER_linux_ARCH.tar.gz
+          cilium_cli cilium/cilium-cli VER cilium-linux-ARCH.tar.gz
           TOOLS
 
           if (( bad )) && [[ $BRANCH == renovate/* ]]; then
