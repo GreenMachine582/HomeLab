@@ -146,6 +146,36 @@ tests. If removing stale devices fails with 403, delete them in the console once
 </details>
 
 <details>
+<summary>☁️ <b>Cloudflare rules token</b>: for <code>cloudflare_admin.yml</code> only</summary>
+
+1. Cloudflare dashboard → **My Profile → API Tokens → Create Token → Custom token**. Name: `homelab-rules (controller)`.
+2. Permissions: **Zone · WAF · Edit** and **Zone · Zone · Read**. Nothing else, and don't add them to cert-manager's
+   token.
+3. Zone resources: **Include · Specific zone · `green-tech-hub.com`**. No client IP filter. TTL: one year.
+4. Copy the token (it's shown only once), then store it. This tests it and opens a PR:
+   ```bash
+   scripts/rotate-secret.sh write cloudflare_rules
+   ```
+
+To replace it later, follow [SECRETS_ROTATION.md](./SECRETS_ROTATION.md#️-cloudflare-rules-token).
+
+</details>
+
+<details>
+<summary>🧱 <b>Cloudflare security rules</b> (<code>cloudflare/rules.yml</code>)</summary>
+
+```bash
+ansible-playbook playbooks/cloudflare_admin.yml                  # diff, changes nothing
+ansible-playbook playbooks/cloudflare_admin.yml -e confirm=true  # apply
+```
+
+Edit the rules only in git. An apply replaces the whole list, so it deletes any rule made in the dashboard. What each
+rule is for, and how to check them: homelab-cluster
+[CLOUDFLARE.md › Rules](https://github.com/GreenMachine582/homelab-cluster/blob/main/docs/CLOUDFLARE.md#-rules).
+
+</details>
+
+<details>
 <summary>🆘 <b>Break-glass CA</b></summary>
 
 ```bash

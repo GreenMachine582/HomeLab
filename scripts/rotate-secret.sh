@@ -9,8 +9,8 @@
 #   scripts/rotate-secret.sh write NAME... --to WORKTREE      only write it to that worktree
 #
 # NAME: ssh_admin, ssh_ansible, tailscale_nodes, tailscale_admin, admin_sudo,
-# discord_alerts, or discord_ and one of node_boot, ssh_logins, etcd_backup,
-# site_power, wol, ansible, bootstrap. The vault_... names work too.
+# cloudflare_rules, discord_alerts, or discord_ and one of node_boot, ssh_logins,
+# etcd_backup, site_power, wol, ansible, bootstrap. The vault_... names work too.
 #
 # The branch, commit and PR are made by the Windows git, rk and gh: commits are
 # signed there. They only ever get names and encrypted values. It never merges.
@@ -23,6 +23,8 @@ ssh_dir="$repo_root/.ssh"
 secrets=inventories/group_vars/all/secrets.sops.yaml
 register=docs/SECRETS_ROTATION.md
 api=https://api.tailscale.com/api/v2
+cloudflare_api=https://api.cloudflare.com/client/v4
+cloudflare_zone=green-tech-hub.com
 webhook_url='^https://((ptb|canary)\.)?discord(app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+$'
 
 die() { echo "$*" >&2; exit 1; }
@@ -57,6 +59,8 @@ resolve() {
             name=tailscale_admin kind=tailscale var=vault_tailscale_admin_oauth_client ;;
         admin_sudo | vault_admin_become_password)
             name=admin_sudo kind=password var=vault_admin_become_password ;;
+        cloudflare_rules | vault_cloudflare_rules_token)
+            name=cloudflare_rules kind=cloudflare var=vault_cloudflare_rules_token ;;
         discord_alerts | vault_discord_alerts_webhook)
             name=discord_alerts kind=webhook var=vault_discord_alerts_webhook ;;
         discord_* | vault_discord_webhook_*)
@@ -163,6 +167,38 @@ ask_tailscale() {
     new[${var}_id]="$client_id"
     new[${var}_secret]="$client_secret"
     echo "$name: the new client works. Its ID ends in ${client_id: -4}."
+}
+
+# The token for playbooks/cloudflare_admin.yml. Reads only: nothing proves WAF
+# Edit without changing a rule.
+ask_cloudflare() {
+    local api=$cloudflare_api token status expires zone_id phase
+    IFS= read -rsp "$name, new Cloudflare API token (hidden): " token
+    echo
+    # Also keeps quotes and newlines out of curl's config.
+    [[ $token =~ ^[A-Za-z0-9_-]{30,}$ ]] || die "That doesn't look like an API token. Nothing was written."
+    differs "$var" "$token"
+    status="$(call GET user/tokens/verify)"
+    [[ $status == 200 ]] || die "Cloudflare doesn't accept it (HTTP $status). Nothing was written."
+    expires="$(python3 -c 'import json, sys
+r = json.load(open(sys.argv[1]))["result"]
+print((r.get("expires_on") or "never")[:10] if r["status"] == "active" else r["status"])' "$workdir/body")"
+    [[ $expires != never ]] || die "It has no expiry date. Set a TTL on the token. Nothing was written."
+    [[ $expires =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "The token is $expires, not active. Nothing was written."
+    status="$(call GET zones)"
+    [[ $status == 200 ]] || die "It can't read zones (HTTP $status). It needs Zone Read. Nothing was written."
+    zone_id="$(python3 -c 'import json, sys
+zones = json.load(open(sys.argv[1]))["result"]
+print(zones[0]["id"] if [z["name"] for z in zones] == [sys.argv[2]] else "")' "$workdir/body" "$cloudflare_zone")"
+    [[ -n $zone_id ]] || die "It must see $cloudflare_zone and no other zone. Nothing was written."
+    for phase in http_request_firewall_custom http_ratelimit; do
+        status="$(call GET "zones/$zone_id/rulesets/phases/$phase/entrypoint")"
+        # 404: no rule of that kind yet.
+        [[ $status == 200 || $status == 404 ]] ||
+            die "It can't read the $phase rules (HTTP $status). It needs Zone WAF Edit. Nothing was written."
+    done
+    new[$var]="$token"
+    echo "$name: the token reads the rules on $cloudflare_zone and expires on $expires."
 }
 
 ask_password() {
@@ -329,6 +365,7 @@ after_merge() {
     for n in "${names[@]}"; do
         case "$n" in
             ssh_* | tailscale_* | admin_sudo) echo "ansible-playbook playbooks/rotate.yml --tags $n -e step=finish" ;;
+            cloudflare_rules) echo "ansible-playbook playbooks/cloudflare_admin.yml" ;;
             discord_node_boot) echo "ansible-playbook playbooks/bootstrap.yml --tags notify" ;;
             discord_ssh_logins)
                 echo "ansible-playbook playbooks/bootstrap.yml --tags notify"

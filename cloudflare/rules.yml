@@ -1,0 +1,36 @@
+---
+# cloudflare/rules.yml
+#
+# Every security rule on the Cloudflare zone. Edit them here, not in the
+# dashboard: playbooks/cloudflare_admin.yml replaces each list whole, so a rule
+# that isn't here is deleted. Why each one exists: homelab-cluster
+# docs/CLOUDFLARE.md "Rules".
+#
+# The Free plan allows 5 custom rules and 1 rate limiting rule, with a 10 s
+# period and block time.
+
+cloudflare_zone: green-tech-hub.com
+
+cloudflare_rules:
+  # Custom rules, in the order they run.
+  http_request_firewall_custom:
+    - description: Block the Authentik admin UI
+      expression: >-
+        (http.host eq "auth.green-tech-hub.com" and starts_with(http.request.uri.path, "/if/admin"))
+      action: block
+    - description: Block API tokens on the public Authentik
+      expression: >-
+        (http.host eq "auth.green-tech-hub.com" and starts_with(http.request.uri.path, "/api/v3/") and len(http.request.headers["authorization"]) > 0)
+      action: block
+
+  # Rate limiting rules. cf.colo.id is required: Cloudflare counts per data center.
+  http_ratelimit:
+    - description: Rate-limit Authentik logins
+      expression: >-
+        (http.host eq "auth.green-tech-hub.com" and starts_with(http.request.uri.path, "/api/v3/flows/executor/"))
+      action: block
+      ratelimit:
+        characteristics: [cf.colo.id, ip.src]
+        period: 10
+        requests_per_period: 10
+        mitigation_timeout: 10

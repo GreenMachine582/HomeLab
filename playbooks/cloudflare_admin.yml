@@ -1,0 +1,93 @@
+---
+# playbooks/cloudflare_admin.yml
+#
+# The Cloudflare security rules, from cloudflare/rules.yml, through the
+# Cloudflare API. Shows how the live rules differ from git. Nothing changes
+# unless you pass confirm=true:
+#
+#   ansible-playbook playbooks/cloudflare_admin.yml                  # dry run
+#   ansible-playbook playbooks/cloudflare_admin.yml -e confirm=true  # apply
+#
+# An apply replaces each list that differs (custom rules, rate limiting rules)
+# whole: a rule made in the dashboard is deleted.
+#
+# Needs vault_cloudflare_rules_token in secrets.sops.yaml: an API token with
+# Zone · WAF · Edit and Zone · Zone · Read on this zone only, not cert-manager's.
+# scripts/rotate-secret.sh write cloudflare_rules stores it. See docs/K8S_SITE.md.
+
+- name: "Cloudflare admin | Security rules"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../cloudflare/rules.yml
+
+  vars:
+    _apply: "{{ confirm | default(false) | bool and not ansible_check_mode }}"
+    _api: https://api.cloudflare.com/client/v4
+    _phases: [http_request_firewall_custom, http_ratelimit]
+
+  tasks:
+    - name: "Cloudflare admin | Secrets are decrypted"
+      ansible.builtin.import_tasks: tasks/check_secrets.yml
+      tags: [always]
+
+    - name: "Cloudflare admin | There is a token"
+      ansible.builtin.assert:
+        that: vault_cloudflare_rules_token | default('') | length > 0
+        fail_msg: >-
+          vault_cloudflare_rules_token isn't in secrets.sops.yaml. Make the token
+          (docs/K8S_SITE.md "Cloudflare rules token"), then run
+          scripts/rotate-secret.sh write cloudflare_rules.
+        quiet: true
+
+    # An empty list would delete every rule of that kind.
+    - name: "Cloudflare admin | Both lists have rules"
+      ansible.builtin.assert:
+        that:
+          - cloudflare_rules.keys() | sort == _phases | sort
+          - cloudflare_rules.http_request_firewall_custom | length > 0
+          - cloudflare_rules.http_ratelimit | length > 0
+        fail_msg: cloudflare/rules.yml needs both lists, each with at least one rule.
+        quiet: true
+
+    # Any status, then an assert: no_log would hide why the task itself failed.
+    - name: "Cloudflare admin | Zones the token can see"
+      ansible.builtin.uri:
+        url: "{{ _api }}/zones"
+        headers:
+          Authorization: "Bearer {{ vault_cloudflare_rules_token }}"
+      register: _zones
+      failed_when: false
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    - name: "Cloudflare admin | The token works, on this zone only"
+      ansible.builtin.assert:
+        that:
+          - _zones.status | default(0) == 200
+          - _zones.json.result | map(attribute='name') | list == [cloudflare_zone]
+        fail_msg: >-
+          Cloudflare answered HTTP {{ _zones.status | default('none') }}, and the
+          token sees {{ (_zones.json | default({})).result | default([], true) | map(attribute='name') | list }}.
+          It must work, and see only {{ cloudflare_zone }}. See docs/SECRETS_ROTATION.md.
+        quiet: true
+
+    # Not a loop inside each task: a failed loop item prints its request, token included.
+    - name: "Cloudflare admin | Compare, and apply if confirmed"
+      ansible.builtin.include_tasks: tasks/cloudflare_phase.yml
+      vars:
+        _rules: "{{ cloudflare_rules[phase] }}"
+        _url: "{{ _api }}/zones/{{ _zones.json.result[0].id }}/rulesets/phases/{{ phase }}/entrypoint"
+      loop: "{{ _phases }}"
+      loop_control:
+        loop_var: phase
+
+    - name: "Cloudflare admin | Dry run"
+      ansible.builtin.debug:
+        msg: >-
+          Dry run: nothing changed. Lines with - are live now, lines with + come from git.
+          Re-run with -e confirm=true to make Cloudflare match git.
+      when: not _apply
